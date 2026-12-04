@@ -131,6 +131,8 @@ What the AI produced from that test conversation:
 
 ## 12. Demo script, 5 minutes
 
+Full runbook with the exact lines to say: [DEMO.md](DEMO.md).
+
 | Time | Do this |
 |---|---|
 | 0:00 | Name the user: a team lead with back-to-back calls |
