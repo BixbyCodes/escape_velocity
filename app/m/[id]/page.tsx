@@ -13,6 +13,7 @@ import { chatTargets, EMPTY, loadConnections, sendTo, type Connections } from "@
 import type { Target } from "@/lib/send";
 import { formatTime, speakerLabels } from "@/lib/speakers";
 import { meetingStats } from "@/lib/stats";
+import { meetingTips } from "@/lib/tips";
 import type { Meeting, Notes, Segment } from "@/lib/types";
 
 export default function MeetingPage({ params }: { params: Promise<{ id: string }> }) {
@@ -109,6 +110,8 @@ export default function MeetingPage({ params }: { params: Promise<{ id: string }
   if (!meeting) return error ? <p className="error">{error}</p> : <p>Loading…</p>;
   const labels = speakerLabels(segments, meeting.speakerNames);
   const stats = meetingStats(meeting, segments);
+  // A cleaned-up meeting no longer has the whole transcript, so talk time would be wrong.
+  const tips = meeting.notes ? meetingTips(meeting.notes, meeting.compactedAt ? { ...stats, speakers: [] } : stats) : [];
   const link = meeting.shareId ? `${window.location.origin}/s/${meeting.shareId}` : null;
 
   return (
@@ -153,6 +156,12 @@ export default function MeetingPage({ params }: { params: Promise<{ id: string }
             {formatTime(stats.durationMs)} long · {stats.decisions} decisions · {stats.openActions} open tasks · {stats.toConfirm} to confirm
           </p>
           {!meeting.compactedAt && <p className="muted">Talk time: {stats.speakers.map((s) => `${s.label} ${s.share}%`).join(", ")}</p>}
+          {tips.length > 0 && (
+            <>
+              <h2>Tips for next time</h2>
+              <ul>{tips.map((tip) => <li key={tip}>{tip}</li>)}</ul>
+            </>
+          )}
           <h2>Share and remind</h2>
           <div className="row">
             {chatTargets(connections).map((t) => (

@@ -70,6 +70,8 @@ try {
   step("speaker rename");
 
   await page.getByRole("heading", { name: "How this meeting went" }).waitFor();
+  await page.getByRole("heading", { name: "Tips for next time" }).waitFor();
+  await page.getByText(/no owner\. Agree who will do/).waitFor();
   await page.getByRole("checkbox", { name: /^Done:/ }).first().check();
   const reminder = await page.getByRole("link", { name: "Google Calendar" }).getAttribute("href");
   if (!reminder.startsWith("https://calendar.google.com/")) throw new Error("no calendar link");
@@ -93,7 +95,7 @@ try {
   await viewer.getByRole("heading", { name: "Action items" }).waitFor();
   await viewer.getByText("Utsav").first().waitFor();
   await viewer.getByText("Confirmed: Tuesday").waitFor();
-  if (await viewer.getByText(/Feedback for you|My growth focus/).count()) throw new Error("share page exposes private growth");
+  if (await viewer.getByText(/Feedback for you|Tips for next time/).count()) throw new Error("share page exposes private growth");
   if (await viewer.getByRole("button", { name: /Delete|share/i }).count()) throw new Error("share page is not read-only");
   const meetingId = page.url().split("/m/")[1];
   const stranger = await viewer.request.get(`${base}/api/meetings/${meetingId}`);
