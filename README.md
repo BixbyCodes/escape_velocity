@@ -26,8 +26,8 @@ npm run dev                  # http://localhost:3000
 | Setting | Meaning |
 |---|---|
 | `DEEPGRAM_API_KEY` | Live speech-to-text |
-| `ANTHROPIC_API_KEY` | Notes, feedback suggestions, questions about past meetings |
-| `NOTES_MODEL` | Optional. Default `claude-opus-5-5` |
+| `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` | Notes, flags, slides, task help, feedback, questions about past meetings. Claude is used if both are set |
+| `NOTES_MODEL` | Optional. Default `claude-opus-5-5`, or `gemini-3.5-flash` on Gemini |
 | `STT_PROVIDER=mock`, `NOTES_PROVIDER=mock` | Run without keys. Output is **simulated** and labelled so on screen |
 | `DATABASE_URL` | Postgres. Required when deployed; empty uses a local embedded database |
 | `APP_URL` | Public address, used in links inside messages |

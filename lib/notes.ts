@@ -12,7 +12,8 @@ export const Update = z.object({
       text: z.string(),
       owner: z.string().nullable(),
       due: z.string().nullable(),
-      help: z.object({ kind: z.enum(["slides", "calendar", "message", "search", "medicine"]), value: z.string() }).nullable(),
+      // An extra: if a model fills it in wrongly, drop it rather than lose the whole answer.
+      help: z.object({ kind: z.enum(["slides", "calendar", "message", "search", "medicine"]), value: z.string() }).nullable().catch(null),
       lines: z.array(z.number().int()),
     }),
   ),
