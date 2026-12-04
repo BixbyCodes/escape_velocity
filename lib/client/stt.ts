@@ -10,6 +10,8 @@ type Options = {
   getToken: () => Promise<TokenReply>;
   onResult: (parsed: Parsed, lagMs: number) => void;
   onStatus: (message: string | null) => void;
+  /** The connection is live: words now appear as they are spoken. */
+  onReady?: () => void;
 };
 
 const MAX_QUEUE = 300; // about 30 seconds of audio kept while reconnecting
@@ -44,6 +46,7 @@ export class SttStream {
       if (auth.provider === "mock") {
         this.mock = new MockSocket((msg) => this.receive(msg));
         this.start = null;
+        this.opts.onReady?.();
         this.drain();
         return;
       }
@@ -64,6 +67,7 @@ export class SttStream {
       socket.onopen = () => {
         this.failures = 0;
         this.opts.onStatus(null);
+        this.opts.onReady?.();
         this.drain();
       };
       socket.onmessage = (e) => this.receive(JSON.parse(e.data as string) as SttMessage);

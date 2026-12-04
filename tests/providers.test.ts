@@ -95,12 +95,14 @@ it("streams audio to the speech service, reconnects, and closes cleanly", async 
   vi.stubGlobal("WebSocket", FakeSocket);
   const results: Parsed[] = [];
   const statuses: (string | null)[] = [];
+  let ready = 0;
   const stream = new SttStream({
     source: "tab",
     language: "multi",
     getToken: async () => ({ provider: "deepgram", token: "short-lived" }),
     onResult: (p) => results.push(p),
     onStatus: (s) => statuses.push(s),
+    onReady: () => ready++,
   });
 
   stream.push(new ArrayBuffer(3200), 5100);
@@ -114,7 +116,9 @@ it("streams audio to the speech service, reconnects, and closes cleanly", async 
   expect(url.searchParams.has("diarize")).toBe(false);
   expect(first.protocols).toEqual(["bearer", "short-lived"]);
 
+  expect(ready).toBe(0);
   first.open();
+  expect(ready).toBe(1);
   expect(first.sent).toHaveLength(1); // audio held until connected
   first.onmessage!({ data: JSON.stringify({ type: "Results", is_final: true, channel: { alternatives: [{ transcript: "hi", words: [{ word: "hi", start: 0.2, end: 0.5, speaker: 1 }] }] } }) });
   expect(results[0].segments[0]).toMatchObject({ speakerKey: "tab:1", startMs: 5200, text: "hi" });

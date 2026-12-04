@@ -55,6 +55,7 @@ export default function Recorder() {
   const [allowHelp, setAllowHelp] = useState(false);
   const [allowClips, setAllowClips] = useState(false);
   const [moments, setMoments] = useState<Moment[]>([]);
+  const [ready, setReady] = useState(false);
   const [segments, setSegments] = useState<Segment[]>([]);
   const [interim, setInterim] = useState<Partial<Record<Source, Segment[]>>>({});
   const [elapsed, setElapsed] = useState(0);
@@ -100,6 +101,7 @@ export default function Recorder() {
         return reply;
       },
       onStatus: setStatus,
+      onReady: () => setReady(true),
       onResult: (parsed, lagMs) => {
         if (!parsed.isFinal) {
           if (!s.simulated) {
@@ -192,6 +194,7 @@ export default function Recorder() {
     const s = session.current!;
     await Promise.all([...s.streams.values()].map((x) => x.close()));
     s.streams.clear();
+    setReady(false);
     setInterim({});
   };
 
@@ -266,6 +269,7 @@ export default function Recorder() {
       setSegments([]);
       setCaptureEnded(false);
       setNotes(null);
+      setReady(false);
       setMoments([]);
       setLiveError(null);
       setHighlights(0);
@@ -310,7 +314,7 @@ export default function Recorder() {
     <section>
       {live && (
         <div className={`banner ${phase}`} role="status">
-          <span className="dot" /> {phase === "paused" ? "Paused. Nothing is being sent." : "Recording and transcribing"}
+          <span className="dot" /> {phase === "paused" ? "Paused. Nothing is being sent." : ready ? "Recording and transcribing" : "Recording. Connecting, wait a moment before speaking…"}
           <span>{formatTime(elapsed)}</span>
           {lag !== null && <span title="95th percentile delay from speech to text">lag {(lag / 1000).toFixed(1)} s</span>}
         </div>
