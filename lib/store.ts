@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { db, type Row } from "./db";
-import type { Meeting, MeetingView, Notes, Segment, Source } from "./types";
+import type { Draft, Flag, Meeting, MeetingView, Notes, Segment, Source } from "./types";
 
 const toMeeting = (r: Row): Meeting => ({
   id: r.id as string,
@@ -10,6 +10,7 @@ const toMeeting = (r: Row): Meeting => ({
   shareId: (r.share_id as string | null) ?? null,
   speakerNames: JSON.parse(r.speaker_names as string),
   notes: r.notes ? (JSON.parse(r.notes as string) as Notes) : null,
+  highlights: JSON.parse(r.highlights as string) as number[],
 });
 
 export async function createMeeting(owner: string, title: string): Promise<string> {
@@ -69,7 +70,7 @@ export async function endMeeting(id: string) {
 }
 
 export async function saveNotes(id: string, notes: Notes) {
-  const words = [notes.summary, ...notes.decisions.map((d) => d.text), ...notes.actions.flatMap((a) => [a.text, a.owner ?? ""])];
+  const words = [notes.summary, ...notes.decisions.map((d) => d.text), ...notes.actions.flatMap((a) => [a.text, a.owner ?? ""]), ...notes.flags.map((f) => f.answer ?? "")];
   await (await db())(`UPDATE meetings SET notes = $2, notes_text = $3 WHERE id = $1`, [id, JSON.stringify(notes), words.join("\n")]);
 }
 
@@ -92,8 +93,9 @@ export async function getShared(shareId: string): Promise<{ meeting: MeetingView
   const q = await db();
   const rows = await q(`SELECT * FROM meetings WHERE share_id = $1`, [shareId]);
   if (!rows[0]) return null;
-  const { id, title, createdAt, endedAt, speakerNames, notes } = toMeeting(rows[0]);
-  return { meeting: { title, createdAt, endedAt, speakerNames, notes }, segments: await getSegments(id) };
+  const { id, title, createdAt, endedAt, speakerNames, notes, highlights } = toMeeting(rows[0]);
+  const visible = notes && { ...notes, flags: (notes.flags ?? []).filter((f) => !f.dismissed) };
+  return { meeting: { title, createdAt, endedAt, speakerNames, notes: visible, highlights }, segments: await getSegments(id) };
 }
 
 export async function listMeetings(owner: string, search: string) {
@@ -121,4 +123,34 @@ export async function listMeetings(owner: string, search: string) {
 export async function deleteMeeting(id: string) {
   const q = await db();
   await q(`DELETE FROM meetings WHERE id = $1`, [id]);
+}
+
+export async function getDraft(id: string): Promise<{ draft: Draft | null; version: number }> {
+  const rows = await (await db())(`SELECT draft, draft_version FROM meetings WHERE id = $1`, [id]);
+  const row = rows[0];
+  return { draft: row?.draft ? (JSON.parse(row.draft as string) as Draft) : null, version: Number(row?.draft_version ?? 0) };
+}
+
+/** False if another request saved a newer draft first. */
+export async function saveDraft(id: string, draft: Draft, version: number): Promise<boolean> {
+  const rows = await (await db())(
+    `UPDATE meetings SET draft = $2, draft_version = draft_version + 1 WHERE id = $1 AND draft_version = $3 RETURNING id`,
+    [id, JSON.stringify(draft), version],
+  );
+  return rows.length > 0;
+}
+
+/** A person's answer to a flag, kept in both the draft and the final notes. */
+export async function decideFlag(meeting: Meeting, flagId: string, change: Partial<Pick<Flag, "answer" | "dismissed">>) {
+  const apply = <T extends Notes>(notes: T): T => ({ ...notes, flags: notes.flags.map((f) => (f.id === flagId ? { ...f, ...change } : f)) });
+  const { draft, version } = await getDraft(meeting.id);
+  if (draft) await saveDraft(meeting.id, apply(draft), version);
+  if (meeting.notes) await saveNotes(meeting.id, apply(meeting.notes));
+}
+
+export async function addHighlight(id: string, atMs: number) {
+  const q = await db();
+  const rows = await q(`SELECT highlights FROM meetings WHERE id = $1`, [id]);
+  const list = [...new Set([...(JSON.parse((rows[0]?.highlights as string) ?? "[]") as number[]), atMs])].sort((a, b) => a - b).slice(0, 200);
+  await q(`UPDATE meetings SET highlights = $2 WHERE id = $1`, [id, JSON.stringify(list)]);
 }

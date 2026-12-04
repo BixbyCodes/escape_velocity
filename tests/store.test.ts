@@ -23,7 +23,7 @@ describe("meeting store", () => {
   it("searches lines and notes, and treats % literally", async () => {
     const id = await store.createMeeting("bob", "Weekly");
     await store.saveSegments(id, [line]);
-    await store.saveNotes(id, { summary: "Budget approved", decisions: [], actions: [] });
+    await store.saveNotes(id, { summary: "Budget approved", decisions: [], actions: [], flags: [] });
     expect((await store.listMeetings("bob", "pricing"))[0].match).toContain("Pricing");
     expect(await store.listMeetings("bob", "budget")).toHaveLength(1);
     expect(await store.listMeetings("bob", "100%")).toHaveLength(1);

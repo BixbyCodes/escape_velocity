@@ -10,15 +10,29 @@ export type Segment = {
   text: string;
 };
 
-export type Decision = { text: string; segmentIds: string[] };
-export type Action = { text: string; owner: string | null; due: string | null; segmentIds: string[] };
+export type Decision = { id: string; text: string; segmentIds: string[] };
+export type Action = { id: string; text: string; owner: string | null; due: string | null; segmentIds: string[] };
+
+/** Two statements that may not agree. The AI asks; a person decides. */
+export type Flag = {
+  id: string;
+  kind: "changed" | "conflict" | "unclear";
+  question: string;
+  segmentIds: string[];
+  answer: string | null;
+  dismissed: boolean;
+};
 
 export type Notes = {
   summary: string;
   decisions: Decision[];
   actions: Action[];
+  flags: Flag[];
   simulated?: boolean;
 };
+
+/** Notes as they grow during a meeting. `done` lists the lines already read, in a fixed order. */
+export type Draft = Notes & { done: string[]; nextId: number };
 
 export type MeetingView = {
   title: string;
@@ -26,6 +40,7 @@ export type MeetingView = {
   endedAt: number | null;
   speakerNames: Record<string, string>;
   notes: Notes | null;
+  highlights: number[];
 };
 
 export type Meeting = MeetingView & { id: string; shareId: string | null };

@@ -25,6 +25,9 @@ const SCHEMA = [
     body text NOT NULL,
     PRIMARY KEY (meeting_id, id)
   )`,
+  `ALTER TABLE meetings ADD COLUMN IF NOT EXISTS draft text`,
+  `ALTER TABLE meetings ADD COLUMN IF NOT EXISTS draft_version integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE meetings ADD COLUMN IF NOT EXISTS highlights text NOT NULL DEFAULT '[]'`,
 ];
 
 async function connect(): Promise<Query> {

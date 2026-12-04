@@ -10,6 +10,7 @@ const Patch = z.object({
   line: z.object({ segmentId: z.string().max(40), speakerKey }).optional(),
   share: z.boolean().optional(),
   ended: z.literal(true).optional(),
+  flag: z.object({ id: z.string().max(20), answer: z.string().trim().max(300).optional(), dismissed: z.boolean().optional() }).optional(),
 });
 
 export async function GET(_: Request, ctx: Ctx) {
@@ -24,12 +25,16 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const body = Patch.safeParse(await req.json().catch(() => null));
   if (!body.success) return fail(400, "Invalid change.");
   const { id } = found.meeting;
-  const { title, speakerNames, line, share, ended } = body.data;
+  const { title, speakerNames, line, share, ended, flag } = body.data;
   if (title) await store.setTitle(id, title);
   if (speakerNames) await store.setSpeakerNames(id, speakerNames);
   if (line) await store.setLineSpeaker(id, line.segmentId, line.speakerKey);
   if (share !== undefined) await store.setShared(id, share);
   if (ended) await store.endMeeting(id);
+  if (flag) {
+    const { id: flagId, ...change } = flag;
+    await store.decideFlag(found.meeting, flagId, change);
+  }
   return Response.json({ meeting: await store.getOwned(found.me, id) });
 }
 

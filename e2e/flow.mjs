@@ -38,11 +38,27 @@ try {
   await page.getByRole("button", { name: "Resume" }).click();
   step("pause and resume");
 
+  await page.getByRole("button", { name: /Highlight this moment/ }).click();
+  await page.getByRole("button", { name: /Highlight this moment \(1\)/ }).waitFor();
+  step("highlight a moment");
+
+  // The simulated script says "by Tuesday" and later "after Monday".
+  await page.getByText("Which day is the deadline?").waitFor({ timeout: 60000 });
+  await page.getByRole("heading", { name: "Notes so far" }).waitFor();
+  await shot("live-flag");
+  step("notes and a point to confirm appear during the meeting");
+
   await page.getByRole("button", { name: "Stop and write notes" }).click();
   await page.waitForURL(/\/m\//);
   await page.getByRole("heading", { name: "Action items" }).waitFor();
   await page.getByText(/Notes ready in/).waitFor();
   step("notes written on stop");
+
+  await page.getByRole("heading", { name: "Highlights" }).waitFor();
+  await page.getByLabel("What was meant").fill("Tuesday");
+  await page.getByRole("button", { name: "Confirm", exact: true }).click();
+  await page.getByText("Confirmed: Tuesday").waitFor();
+  step("a person confirms the flagged point");
 
   await page.getByPlaceholder("Type a name").first().fill("Utsav");
   await page.getByPlaceholder("Type a name").first().blur();
@@ -56,6 +72,7 @@ try {
   await viewer.goto(link);
   await viewer.getByRole("heading", { name: "Action items" }).waitFor();
   await viewer.getByText("Utsav").first().waitFor();
+  await viewer.getByText("Confirmed: Tuesday").waitFor();
   if (await viewer.getByRole("button", { name: /Delete|share/i }).count()) throw new Error("share page is not read-only");
   const meetingId = page.url().split("/m/")[1];
   const stranger = await viewer.request.get(`${base}/api/meetings/${meetingId}`);
@@ -84,9 +101,9 @@ try {
   if (problems.length) throw new Error(`page errors: ${problems.join(" | ")}`);
   console.log("ALL PASSED");
 } catch (error) {
-  await shot("failure");
   console.error("FAILED:", error.message, problems);
   process.exitCode = 1;
+  await shot("failure")?.catch(() => {});
 } finally {
   await browser.close();
 }

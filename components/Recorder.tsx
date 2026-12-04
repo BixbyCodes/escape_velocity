@@ -7,13 +7,18 @@ import { CaptureError, openMic, openTab, startPcm, type Capture } from "@/lib/cl
 import { SttStream, type TokenReply } from "@/lib/client/stt";
 import { formatTime, speakerLabels } from "@/lib/speakers";
 import { percentile } from "@/lib/transcript";
-import type { Segment, Source } from "@/lib/types";
+import type { Notes, Segment, Source } from "@/lib/types";
+import Flags from "./Flags";
 import Transcript from "./Transcript";
 
 type Mode = "mic" | "tab" | "both";
 type Phase = "idle" | "consent" | "starting" | "recording" | "paused" | "saving";
 
 const MAX_MS = 90 * 60_000;
+// Live notes: every 90 s, or after 10 s when someone mentions a day or deadline.
+const LIVE_EVERY_MS = 90_000;
+const LIVE_SOON_MS = 10_000;
+const TIMING = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|tonight|week|month|deadline|due|submit)\b/i;
 const NOTICE = "Heads up: I'm recording and transcribing this meeting with Vinxa to write notes. Tell me if you'd rather I didn't.";
 
 type Session = {
@@ -25,6 +30,10 @@ type Session = {
   unsaved: Map<string, Segment>;
   lags: number[];
   simulated: boolean;
+  fresh: number; // lines not yet covered by live notes
+  urgent: boolean;
+  lastLive: number;
+  liveRun: Promise<void> | null;
 };
 
 export default function Recorder() {
@@ -40,6 +49,9 @@ export default function Recorder() {
   const [status, setStatus] = useState<string | null>(null);
   const [simulated, setSimulated] = useState(false);
   const [captureEnded, setCaptureEnded] = useState(false);
+  const [notes, setNotes] = useState<Notes | null>(null);
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const [highlights, setHighlights] = useState(0);
   const session = useRef<Session | null>(null);
   const live = phase === "recording" || phase === "paused";
 
@@ -84,6 +96,8 @@ export default function Recorder() {
           return;
         }
         parsed.segments.forEach((x) => s.unsaved.set(x.id, x));
+        s.fresh += parsed.segments.length;
+        if (parsed.segments.some((x) => TIMING.test(x.text))) s.urgent = true;
         setInterim((v) => ({ ...v, [source]: [] }));
         setSegments((v) => {
           const byId = new Map(v.map((x) => [x.id, x]));
@@ -92,6 +106,39 @@ export default function Recorder() {
         });
       },
     });
+  };
+
+  const updateLive = () => {
+    const s = session.current;
+    if (!s || s.liveRun || !s.fresh) return;
+    const since = Date.now() - s.lastLive;
+    if (since < (s.urgent ? LIVE_SOON_MS : LIVE_EVERY_MS)) return;
+    const covered = s.fresh;
+    s.liveRun = (async () => {
+      try {
+        if (!(await flush())) return;
+        s.urgent = false;
+        s.lastLive = Date.now();
+        const reply = await api<{ notes: Notes }>(`/api/meetings/${s.meetingId}/live`, "POST");
+        s.fresh = Math.max(0, s.fresh - covered);
+        setNotes(reply.notes);
+        setLiveError(null);
+      } catch (e) {
+        setLiveError((e as Error).message);
+      } finally {
+        s.liveRun = null;
+      }
+    })();
+  };
+
+  const highlight = async () => {
+    const s = session.current!;
+    try {
+      await api(`/api/meetings/${s.meetingId}/highlights`, "POST", { atMs: Math.round(clock()) });
+      setHighlights((n) => n + 1);
+    } catch (e) {
+      setStatus((e as Error).message);
+    }
   };
 
   const closeStreams = async () => {
@@ -118,6 +165,7 @@ export default function Recorder() {
       setPhase("paused");
       return;
     }
+    await s.liveRun;
     await api(`/api/meetings/${s.meetingId}`, "PATCH", { ended: true }).catch(() => {});
     session.current = null;
     router.push(`/m/${s.meetingId}?generate=1`);
@@ -150,6 +198,7 @@ export default function Recorder() {
       const s: Session = {
         meetingId: id, capture: { stop: async () => {} }, streams: new Map(), recordedMs: 0,
         resumedAt: Date.now(), unsaved: new Map(), lags: [], simulated: false,
+        fresh: 0, urgent: false, lastLive: Date.now() - LIVE_EVERY_MS + 30_000, liveRun: null,
       };
       session.current = s;
       s.capture = await startPcm(opened, (source, chunk) => {
@@ -166,6 +215,9 @@ export default function Recorder() {
       );
       setSegments([]);
       setCaptureEnded(false);
+      setNotes(null);
+      setLiveError(null);
+      setHighlights(0);
       setPhase("recording");
     } catch (e) {
       opened.forEach(([, stream]) => stream.getTracks().forEach((t) => t.stop()));
@@ -181,6 +233,7 @@ export default function Recorder() {
       if (!live) return;
       const ms = clock();
       setElapsed(ms);
+      updateLive();
       if (ms >= MAX_MS) void stop();
     }, 500);
     const save = setInterval(() => void (live && flush()), 3000);
@@ -251,10 +304,22 @@ export default function Recorder() {
       {live && (
         <div className="row">
           {!captureEnded && (phase === "recording" ? <button onClick={() => void pause()}>Pause</button> : <button onClick={resume}>Resume</button>)}
+          <button onClick={() => void highlight()}>★ Highlight this moment{highlights ? ` (${highlights})` : ""}</button>
           <button className="primary" onClick={() => void stop()}>Stop and write notes</button>
         </div>
       )}
       {phase === "saving" && <p className="card">Saving the last words…</p>}
+      {live && notes && <Flags flags={notes.flags} segments={segments} labels={labels} />}
+      {live && liveError && <p className="muted">{liveError} Your transcript is still being saved.</p>}
+      {live && notes && (notes.decisions.length > 0 || notes.actions.length > 0) && (
+        <section className="card">
+          <h2>Notes so far</h2>
+          <ul>
+            {notes.decisions.map((d) => <li key={d.id}><span className="tag">Decision</span> {d.text}</li>)}
+            {notes.actions.map((a) => <li key={a.id}><span className="tag">Action</span> {a.text}{a.due ? ` (due ${a.due})` : ""}</li>)}
+          </ul>
+        </section>
+      )}
       {(live || phase === "saving") && <Transcript segments={segments} interim={pending} labels={labels} />}
     </section>
   );

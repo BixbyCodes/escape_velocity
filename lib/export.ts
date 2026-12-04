@@ -20,7 +20,20 @@ export function toMarkdown(meeting: MeetingView, segments: Segment[]): string {
         : ["None recorded."]),
     );
     out.push("");
+    const flags = (n.flags ?? []).filter((f) => !f.dismissed);
+    if (flags.length) {
+      out.push("## Points to confirm", "");
+      for (const f of flags) {
+        out.push(`- ${f.kind.toUpperCase()}: ${f.question} ${f.answer ? `Confirmed: ${f.answer}` : "(not confirmed)"}`);
+        for (const id of f.segmentIds) {
+          const s = segments.find((x) => x.id === id);
+          if (s) out.push(`  - ${formatTime(s.startMs)} ${labels[s.speakerKey]}: "${s.text}"`);
+        }
+      }
+      out.push("");
+    }
   }
+  if (meeting.highlights.length) out.push("## Highlights", "", ...meeting.highlights.map((ms) => `- ${formatTime(ms)}`), "");
   out.push("## Transcript", "");
   out.push(...segments.map((s) => `**${formatTime(s.startMs)} ${labels[s.speakerKey]}:** ${s.text}  `));
   return out.join("\n") + "\n";

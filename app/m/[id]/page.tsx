@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { use, useEffect, useRef, useState } from "react";
+import Flags from "@/components/Flags";
+import Highlights from "@/components/Highlights";
 import NotesBlock from "@/components/Notes";
 import Transcript from "@/components/Transcript";
 import { api } from "@/lib/client/api";
@@ -27,12 +29,12 @@ export default function MeetingPage({ params }: { params: Promise<{ id: string }
     setSegments(data.segments);
   };
 
-  const write = async () => {
+  const write = async (rebuild = false) => {
     setWriting(true);
     setError(null);
     const from = Date.now();
     try {
-      const { notes } = await api<{ notes: Notes }>(`${url}/notes`, "POST");
+      const { notes } = await api<{ notes: Notes }>(`${url}/notes${rebuild ? "?rebuild" : ""}`, "POST");
       setMeeting((m) => (m ? { ...m, notes } : m));
       setReadyIn((Date.now() - from) / 1000);
     } catch (e) {
@@ -100,9 +102,13 @@ export default function MeetingPage({ params }: { params: Promise<{ id: string }
       {error && <p className="error" role="alert">{error}</p>}
       {writing && <p className="card">Writing notes…</p>}
       {readyIn !== null && <p className="ok">Notes ready in {readyIn.toFixed(1)} s</p>}
+      {meeting.notes && (
+        <Flags flags={meeting.notes.flags ?? []} segments={segments} labels={labels} onDecide={(flagId, change) => void patch({ flag: { id: flagId, ...change } })} />
+      )}
+      <Highlights at={meeting.highlights} segments={segments} onJump={(segmentId) => setHighlighted([segmentId])} />
       {meeting.notes && <NotesBlock notes={meeting.notes} segments={segments} onProof={setHighlighted} />}
       {!writing && (
-        <button className="noprint" onClick={() => void write()}>{meeting.notes ? "Rewrite notes" : "Write notes"}</button>
+        <button className="noprint" onClick={() => void write(Boolean(meeting.notes))}>{meeting.notes ? "Rewrite notes" : "Write notes"}</button>
       )}
 
       {Object.keys(labels).length > 0 && (
