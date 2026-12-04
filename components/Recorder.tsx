@@ -330,6 +330,9 @@ export default function Recorder() {
             ))}
           </fieldset>
           {mode === "both" && <p className="muted">Wear headphones so the call is not heard twice.</p>}
+          {mode !== "mic" && (
+            <p className="muted">For Meet, Zoom or Teams, join the call in a browser tab, pick that tab, and turn on “Also share tab audio”.</p>
+          )}
           <p>
             <label>
               Language{" "}
