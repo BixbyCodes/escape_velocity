@@ -10,8 +10,11 @@ export type Segment = {
   text: string;
 };
 
+/** A tool that can help with a task: what to open or prepare, and with which words. */
+export type Help = { kind: "slides" | "calendar" | "message" | "search" | "medicine"; value: string };
+
 export type Decision = { id: string; text: string; segmentIds: string[] };
-export type Action = { id: string; text: string; owner: string | null; due: string | null; segmentIds: string[]; done?: boolean };
+export type Action = { id: string; text: string; owner: string | null; due: string | null; segmentIds: string[]; done?: boolean; help?: Help | null };
 
 /** Two statements that may not agree. The AI asks; a person decides. */
 export type Flag = {
@@ -43,7 +46,13 @@ export type MeetingView = {
   highlights: number[];
 };
 
-export type Meeting = MeetingView & { id: string; shareId: string | null; compactedAt: number | null };
+export type Meeting = MeetingView & {
+  id: string;
+  shareId: string | null;
+  compactedAt: number | null;
+  /** The recorder agreed to have next steps prepared for tasks. */
+  allowHelp: boolean;
+};
 
 export type Kind = "strength" | "improve";
 

@@ -6,7 +6,10 @@ EscapeVelocity hackathon, Vinxa Web track.
 - Pass code: ESCAPEVE-PRNEGA
 
 Open a tab and start talking: live transcript with speaker labels, notes that grow during the meeting,
-warnings when statements clash, and a private list of feedback to work on. Nothing to install for users.
+warnings when statements clash, next steps for tasks said aloud (slides, calendar, message, medicine check),
+and a private list of feedback to work on. Nothing to install for users.
+
+[Architecture and data flow](architecture/README.md)
 
 ## Run it
 
@@ -51,6 +54,9 @@ Growth points are private and never appear on a share link or export.
 
 ## Known limits
 
+- Task help is a draft. Speech recognition can mishear names, including medicine names; a person must check.
+  Not approved or suitable for real medical use: demonstrate with made-up data only.
+- `npm audit` reports a flaw in `image-size`, used by the PowerPoint library for pictures. Our slides are text only.
 - No sign-up: meetings belong to one browser. Clearing its data loses access.
 - Tab audio needs a Chrome or Edge tab with "Also share tab audio" turned on. Desktop meeting apps are not captured.
 - Rate limits are per server process.

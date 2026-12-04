@@ -29,6 +29,9 @@ try {
   step("consent required before recording");
 
   await page.getByLabel("I have told everyone").check();
+  const permission = page.getByLabel(/prepare next steps/);
+  if (await permission.isChecked()) throw new Error("task help must be off until allowed");
+  await permission.check();
   await start.click();
   await page.getByText("Recording and transcribing").waitFor();
   if (!(await page.title()).includes("Recording")) throw new Error("tab title has no recording indicator");
@@ -45,6 +48,23 @@ try {
   await page.getByRole("button", { name: /Highlight this moment/ }).click();
   await page.getByRole("button", { name: /Highlight this moment \(1\)/ }).waitFor();
   step("highlight a moment");
+
+  await page.getByRole("heading", { name: "Slides were mentioned" }).waitFor({ timeout: 30000 });
+  await page.getByRole("button", { name: "Make draft slides" }).click();
+  await page.getByText(/Draft ready in/).waitFor();
+  const [deck] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download PowerPoint" }).click()]);
+  if (!deck.suggestedFilename().endsWith(".pptx")) throw new Error("no pptx download");
+  await shot("slides");
+  step("slides drafted and downloaded while the meeting is still running");
+
+  // A medicine heard in the meeting: no link until the prescriber has checked it.
+  await page.getByText("Medicine heard. Check it before sharing.").first().waitFor({ timeout: 60000 });
+  if (await page.getByRole("link", { name: "Open medicine link" }).count()) throw new Error("medicine link shown before it was checked");
+  await page.getByRole("checkbox", { name: /I am the prescriber/ }).first().check();
+  const medicine = await page.getByRole("link", { name: "Open medicine link" }).first().getAttribute("href");
+  if (!medicine.includes("Paracetamol")) throw new Error("wrong medicine link");
+  await shot("medicine");
+  step("task help appears during the meeting; medicine needs a check first");
 
   // The simulated script says "by Tuesday" and later "after Monday".
   await page.getByText("Which day is the deadline?").waitFor({ timeout: 60000 });
@@ -151,6 +171,21 @@ try {
   const gone = await viewer.goto(link);
   if (gone.status() !== 404) throw new Error("share link still works after delete");
   step("delete removes the meeting and its share link");
+
+  // Without the extra permission, no drafts or medicine fields appear or are stored.
+  await page.goto(base);
+  await page.getByRole("button", { name: "Record", exact: true }).click();
+  await page.getByLabel("I have told everyone").check();
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await page.getByText("Please take the medicine Paracetamol after food.").waitFor({ timeout: 30000 });
+  await page.getByRole("button", { name: "Stop and write notes" }).click();
+  await page.waitForURL(/\/m\//);
+  await page.getByRole("heading", { name: "Action items" }).waitFor();
+  const plain = await (await page.request.get(`${base}/api/meetings/${page.url().split("/m/")[1]}`)).json();
+  if (plain.meeting.notes.actions.some((a) => a.help) || (await page.getByText("Medicine heard").count())) {
+    throw new Error("task help produced without permission");
+  }
+  step("no task help without permission");
 
   if (problems.length) throw new Error(`page errors: ${problems.join(" | ")}`);
   console.log("ALL PASSED");

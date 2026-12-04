@@ -7,6 +7,8 @@ import Flags from "@/components/Flags";
 import Highlights from "@/components/Highlights";
 import NotesBlock from "@/components/Notes";
 import Reminder from "@/components/Reminder";
+import Slides from "@/components/Slides";
+import TaskHelp from "@/components/TaskHelp";
 import Transcript from "@/components/Transcript";
 import { api } from "@/lib/client/api";
 import { chatTargets, EMPTY, loadConnections, sendTo, type Connections } from "@/lib/client/connections";
@@ -141,7 +143,8 @@ export default function MeetingPage({ params }: { params: Promise<{ id: string }
       )}
       <Highlights at={meeting.highlights} segments={segments} onJump={(segmentId) => setHighlighted([segmentId])} />
       {meeting.notes && (
-        <NotesBlock notes={meeting.notes} segments={segments} onProof={setHighlighted} onDone={(actionId, done) => void markDone(actionId, done)} />
+        <NotesBlock notes={meeting.notes} segments={segments} onProof={setHighlighted} onDone={(actionId, done) => void markDone(actionId, done)}
+          help={(action) => <TaskHelp key={action.id} action={action} meetingId={id} />} />
       )}
       {!writing && !meeting.compactedAt && (
         <button className="noprint" onClick={() => void write(Boolean(meeting.notes))}>{meeting.notes ? "Rewrite notes" : "Write notes"}</button>
@@ -176,6 +179,8 @@ export default function MeetingPage({ params }: { params: Promise<{ id: string }
           <Reminder title={`Follow up: ${meeting.title}`} details={meeting.notes.actions.filter((a) => !a.done).map((a) => `- ${a.text}`).join("\n")} />
         </section>
       )}
+
+      {segments.length > 0 && <Slides meetingId={id} />}
 
       {segments.length > 0 && <Feedback meetingId={id} segments={segments} />}
 

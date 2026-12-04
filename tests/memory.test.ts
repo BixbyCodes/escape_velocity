@@ -84,7 +84,7 @@ describe("growth and briefing", () => {
 });
 
 describe("sending", () => {
-  const meetingView = { id: "m", shareId: null, compactedAt: null, title: "Pricing", createdAt: 0, endedAt: null, speakerNames: {}, highlights: [], notes };
+  const meetingView = { id: "m", shareId: null, compactedAt: null, allowHelp: false, title: "Pricing", createdAt: 0, endedAt: null, speakerNames: {}, highlights: [], notes };
 
   it("writes a message from the notes and never pings people", () => {
     const text = meetingMessage(meetingView, "https://x/s/1");

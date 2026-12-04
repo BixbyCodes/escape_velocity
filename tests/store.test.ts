@@ -34,11 +34,14 @@ describe("meeting store", () => {
   it("shares read-only data, revokes the link, and deletes everything", async () => {
     const id = await store.createMeeting("carol", "Review");
     await store.saveSegments(id, [line]);
+    const action = { id: "i1", text: "Take it", owner: null, due: null, segmentIds: [line.id], help: { kind: "medicine" as const, value: "Secretol" } };
+    await store.saveNotes(id, { summary: "s", decisions: [], flags: [], actions: [action] });
     const first = (await store.setShared(id, true))!;
     expect(first).toHaveLength(32);
     const shared = (await store.getShared(first))!;
     expect(shared.segments).toHaveLength(1);
     expect(shared.meeting).not.toHaveProperty("id");
+    expect(JSON.stringify(shared.meeting)).not.toContain("Secretol");
 
     await store.setShared(id, false);
     expect(await store.getShared(first)).toBeNull();

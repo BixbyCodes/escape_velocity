@@ -1,0 +1,35 @@
+flowchart TB
+  subgraph B["1. Browser (Chrome / Edge): nothing to install"]
+    CAP["Audio capture<br/>mic + meeting tab"]
+    STTC["Live speech client<br/>reconnects"]
+    UI["Screens<br/>record, notes, growth, settings,<br/>PowerPoint builder"]
+    CAP --> STTC --> UI
+  end
+
+  DG["Speech-to-text<br/>Deepgram"]
+
+  subgraph S["2. Our server (Next.js)"]
+    TOK["Short-lived<br/>speech token"]
+    MEET["Meetings, share,<br/>search, export, delete"]
+    AI["Notes, flags, task help,<br/>feedback, ask, slides"]
+    MEM["Growth, briefing,<br/>cleanup"]
+    SEND["Sender<br/>allowed addresses only"]
+  end
+
+  subgraph X["3. Storage and outside services"]
+    DB[("Postgres<br/>text only, no audio")]
+    LLM["AI model<br/>Claude"]
+    OUT["Discord, Telegram,<br/>Jira / Azure DevOps"]
+  end
+
+  STTC <-->|"audio out, words back"| DG
+  STTC -->|"asks for token"| TOK
+  UI -->|"text over HTTPS"| MEET
+  UI --> MEM
+  UI --> AI
+  UI --> SEND
+  MEET --> DB
+  MEM --> DB
+  AI --> DB
+  AI <--> LLM
+  SEND --> OUT

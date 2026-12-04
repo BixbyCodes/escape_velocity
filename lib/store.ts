@@ -9,16 +9,17 @@ const toMeeting = (r: Row): Meeting => ({
   endedAt: r.ended_at == null ? null : Number(r.ended_at),
   shareId: (r.share_id as string | null) ?? null,
   compactedAt: r.compacted_at == null ? null : Number(r.compacted_at),
+  allowHelp: Boolean(r.allow_help),
   speakerNames: JSON.parse(r.speaker_names as string),
   notes: r.notes ? (JSON.parse(r.notes as string) as Notes) : null,
   highlights: JSON.parse(r.highlights as string) as number[],
 });
 
-export async function createMeeting(owner: string, title: string): Promise<string> {
+export async function createMeeting(owner: string, title: string, allowHelp = false): Promise<string> {
   const q = await db();
   const id = randomUUID();
   const now = Date.now();
-  await q(`INSERT INTO meetings (id, owner_hash, title, created_at, consent_at) VALUES ($1,$2,$3,$4,$5)`, [id, owner, title, now, now]);
+  await q(`INSERT INTO meetings (id, owner_hash, title, created_at, consent_at, allow_help) VALUES ($1,$2,$3,$4,$5,$6)`, [id, owner, title, now, now, allowHelp]);
   return id;
 }
 
@@ -95,7 +96,11 @@ export async function getShared(shareId: string): Promise<{ meeting: MeetingView
   const rows = await q(`SELECT * FROM meetings WHERE share_id = $1`, [shareId]);
   if (!rows[0]) return null;
   const { id, title, createdAt, endedAt, speakerNames, notes, highlights } = toMeeting(rows[0]);
-  const visible = notes && { ...notes, flags: (notes.flags ?? []).filter((f) => !f.dismissed) };
+  const visible = notes && {
+    ...notes,
+    actions: notes.actions.map(({ help: _private, ...a }) => a),
+    flags: (notes.flags ?? []).filter((f) => !f.dismissed),
+  };
   return { meeting: { title, createdAt, endedAt, speakerNames, notes: visible, highlights }, segments: await getSegments(id) };
 }
 

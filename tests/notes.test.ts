@@ -5,7 +5,7 @@ import type { Segment } from "@/lib/types";
 
 const seg = (id: string, speaker: number, startMs: number, text: string): Segment => ({ id, source: "mic", speakerKey: `mic:${speaker}`, startMs, endMs: startMs + 900, text });
 const segments = [seg("a", 0, 0, "Launch Friday."), seg("b", 1, 61_000, "I will send the copy.")];
-const item = { id: null, type: "action" as const, text: "Send copy", owner: null, due: "Tuesday", lines: [2] };
+const item = { id: null, type: "action" as const, text: "Send copy", owner: null, due: "Tuesday", help: null, lines: [2] };
 const base: Update = { summary: "Launch agreed.", items: [], remove: [], flags: [] };
 
 it("numbers the transcript lines for the model", () => {
@@ -14,7 +14,7 @@ it("numbers the transcript lines for the model", () => {
 
 it("adds, changes and removes items, and drops anything without proof", () => {
   const first = applyUpdate(emptyDraft(), { ...base, items: [item, { ...item, text: "Invented", lines: [99] }] }, segments);
-  expect(first.actions).toEqual([{ id: "i1", text: "Send copy", owner: null, due: "Tuesday", segmentIds: ["b"] }]);
+  expect(first.actions).toEqual([{ id: "i1", text: "Send copy", owner: null, due: "Tuesday", help: null, segmentIds: ["b"] }]);
   expect(first.done).toEqual(["a", "b"]);
 
   const changed = applyUpdate(first, { ...base, items: [{ ...item, id: "i1", due: "Wednesday" }] }, segments);

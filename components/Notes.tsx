@@ -1,9 +1,9 @@
 import { formatTime } from "@/lib/speakers";
 import type { Notes, Segment } from "@/lib/types";
 
-type Props = { notes: Notes; segments: Segment[]; onProof?: (ids: string[]) => void; onDone?: (actionId: string, done: boolean) => void };
+type Props = { notes: Notes; segments: Segment[]; onProof?: (ids: string[]) => void; onDone?: (actionId: string, done: boolean) => void; help?: (action: Notes["actions"][number]) => React.ReactNode };
 
-export default function NotesBlock({ notes, segments, onProof, onDone }: Props) {
+export default function NotesBlock({ notes, segments, onProof, onDone, help }: Props) {
   const proof = (ids: string[]) => {
     const first = segments.find((s) => s.id === ids[0]);
     if (!first) return null;
@@ -32,6 +32,7 @@ export default function NotesBlock({ notes, segments, onProof, onDone }: Props) 
               ) : a.done ? "✓ " : null}{" "}
               {a.text} <span className="tag">{a.owner ?? "Unassigned"}</span>
               {a.due && <span className="tag">Due {a.due}</span>} {proof(a.segmentIds)}
+              {help?.(a)}
             </li>
           ))}
         </ul>

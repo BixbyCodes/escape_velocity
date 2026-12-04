@@ -29,6 +29,7 @@ const SCHEMA = [
   `ALTER TABLE meetings ADD COLUMN IF NOT EXISTS draft_version integer NOT NULL DEFAULT 0`,
   `ALTER TABLE meetings ADD COLUMN IF NOT EXISTS highlights text NOT NULL DEFAULT '[]'`,
   `ALTER TABLE meetings ADD COLUMN IF NOT EXISTS compacted_at bigint`,
+  `ALTER TABLE meetings ADD COLUMN IF NOT EXISTS allow_help boolean NOT NULL DEFAULT false`,
   `CREATE TABLE IF NOT EXISTS growth (
     id text PRIMARY KEY,
     owner_hash text NOT NULL,

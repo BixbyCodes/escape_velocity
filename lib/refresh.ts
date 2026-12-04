@@ -14,6 +14,8 @@ export async function refreshDraft(meeting: Meeting, rebuild = false): Promise<D
       next.actions = keepDone(next.actions, draft.actions);
     }
     if (next === draft) return draft;
+    // Without permission, next-step drafts are never kept, whatever the model returned.
+    if (!meeting.allowHelp) next.actions = next.actions.map(({ help: _unused, ...a }) => a);
     if (!segments.length) next.summary = "Nothing was transcribed in this recording.";
     if (await saveDraft(meeting.id, next, version)) return next;
     if (attempt) return (await getDraft(meeting.id)).draft ?? next;

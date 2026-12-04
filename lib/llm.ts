@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { z } from "zod";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import type { z } from "zod";
 
 export class NotConfigured extends Error {}
 
@@ -18,7 +19,8 @@ export async function askModel<T>(schema: z.ZodType<T>, system: string, content:
     system,
     output_config: {
       effort: "low", // people are waiting
-      format: { type: "json_schema", schema: z.toJSONSchema(schema) as Record<string, unknown> },
+      // The SDK helper removes schema rules the API does not accept (such as number limits).
+      format: { type: "json_schema", schema: zodOutputFormat(schema).schema },
     },
     messages: [{ role: "user", content }],
   });

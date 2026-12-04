@@ -137,6 +137,8 @@ const SCRIPT = [
   [0, "We need to decide the launch date for the new pricing page."],
   [1, "I think Friday works if the copy is ready by Wednesday."],
   [0, "Agreed, we launch on Friday."],
+  [1, "Let us make a PPT about the pricing launch."],
+  [0, "Please take the medicine Paracetamol after food."],
   [1, "I will send the final copy to the design team by Wednesday."],
   [0, "Great, I will update the customers after the launch."],
   [1, "You explained the plan really well."],

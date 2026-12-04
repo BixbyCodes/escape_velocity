@@ -1,0 +1,20 @@
+flowchart TD
+  P(["People in the meeting"]) -->|"1. told, and recorder confirms consent"| C["Consent screen<br/>optional: allow task help"]
+  C -->|"2. voice and tab audio"| A["Browser capture<br/>100 ms pieces"]
+  A -->|"3. audio, never stored by us"| STT["Speech-to-text"]
+  STT -->|"4. words, speaker, time"| L["Live transcript on screen"]
+  L -->|"5. finished lines, every 3 s"| T[("Transcript")]
+  T -->|"6. during the meeting and at stop"| N["AI: notes"]
+  N --> D[("Summary, decisions, tasks,<br/>points to confirm<br/>each with proof lines")]
+  D -->|"7. a person confirms or dismisses"| D
+  D -->|"8. only if allowed"| H["Task help: slides, calendar,<br/>message, search, medicine"]
+  H -->|"9. only on a click"| X(["Email, calendar, web, file"])
+  T -->|"on request"| F["AI: feedback said aloud"]
+  F -->|"kept only if accepted"| G[("Private growth list")]
+  D --> BR["Briefing before next meeting"]
+  G --> BR
+  D -->|"if sharing is on"| SH(["Read-only link<br/>no private data"])
+  D -->|"on a click, or auto if chosen"| OUT(["Discord, Telegram, Jira"])
+  T -->|"after chosen age"| CL["Cleanup: keep proof lines only"]
+  CL --> T
+  DEL(["User presses Delete"]) -->|"removes meeting, lines,<br/>notes, link, its growth quotes"| T

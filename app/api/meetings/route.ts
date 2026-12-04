@@ -3,7 +3,7 @@ import { clientIp, fail, limited, owner } from "@/lib/http";
 import { compact } from "@/lib/memory";
 import { createMeeting, listMeetings } from "@/lib/store";
 
-const Body = z.object({ consent: z.literal(true), title: z.string().trim().max(120).optional() });
+const Body = z.object({ consent: z.literal(true), allowHelp: z.boolean().optional(), title: z.string().trim().max(120).optional() });
 
 export async function POST(req: Request) {
   const body = Body.safeParse(await req.json().catch(() => null));
@@ -11,7 +11,7 @@ export async function POST(req: Request) {
   if (limited(`create:${clientIp(req)}`, 60, 60 * 60_000)) return fail(429, "Too many recordings. Try again later.");
   const me = (await owner(true))!;
   const title = body.data.title || `Meeting ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`;
-  return Response.json({ id: await createMeeting(me, title) });
+  return Response.json({ id: await createMeeting(me, title, body.data.allowHelp) });
 }
 
 export async function GET(req: Request) {

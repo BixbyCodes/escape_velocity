@@ -5,10 +5,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
 import { CaptureError, openMic, openTab, startPcm, type Capture } from "@/lib/client/capture";
 import { SttStream, type TokenReply } from "@/lib/client/stt";
+import { MENTIONS_SLIDES } from "@/lib/mentions";
 import { formatTime, speakerLabels } from "@/lib/speakers";
 import { percentile } from "@/lib/transcript";
 import type { Notes, Segment, Source } from "@/lib/types";
 import Flags from "./Flags";
+import Slides from "./Slides";
+import TaskHelp from "./TaskHelp";
 import Transcript from "./Transcript";
 
 type Mode = "mic" | "tab" | "both";
@@ -18,7 +21,8 @@ const MAX_MS = 90 * 60_000;
 // Live notes: every 90 s, or after 20 s when someone mentions a day or deadline. Each update costs money.
 const LIVE_EVERY_MS = 90_000;
 const LIVE_SOON_MS = 20_000;
-const TIMING = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|deadline|due|submit)\b/i;
+// Words that usually mean a date or a task someone wants done.
+const TIMING = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|deadline|due|submit|send|medicine|tablet|schedule|book|order)\b/i;
 const NOTICE = "Heads up: I'm recording and transcribing this meeting with Vinxa to write notes. Tell me if you'd rather I didn't.";
 
 type Session = {
@@ -42,6 +46,7 @@ export default function Recorder() {
   const [mode, setMode] = useState<Mode>("mic");
   const [language, setLanguage] = useState("en");
   const [agreed, setAgreed] = useState(false);
+  const [allowHelp, setAllowHelp] = useState(false);
   const [segments, setSegments] = useState<Segment[]>([]);
   const [interim, setInterim] = useState<Partial<Record<Source, Segment[]>>>({});
   const [elapsed, setElapsed] = useState(0);
@@ -195,7 +200,7 @@ export default function Recorder() {
       // Tab sharing goes first: the browser only allows it directly after a click.
       if (mode !== "mic") opened.push(["tab", await openTab()]);
       if (mode !== "tab") opened.push(["mic", await openMic()]);
-      const { id } = await api<{ id: string }>("/api/meetings", "POST", { consent: true });
+      const { id } = await api<{ id: string }>("/api/meetings", "POST", { consent: true, allowHelp });
       const s: Session = {
         meetingId: id, capture: { stop: async () => {} }, streams: new Map(), recordedMs: 0,
         resumedAt: Date.now(), unsaved: new Map(), lags: [], simulated: false,
@@ -290,7 +295,7 @@ export default function Recorder() {
               </select>
             </label>
           </p>
-          <button className="record" disabled={phase === "starting"} onClick={() => { setAgreed(false); setPhase("consent"); }}>
+          <button className="record" disabled={phase === "starting"} onClick={() => { setAgreed(false); setAllowHelp(false); setPhase("consent"); }}>
             {phase === "starting" ? "Starting…" : "Record"}
           </button>
         </div>
@@ -304,6 +309,9 @@ export default function Recorder() {
           <button onClick={() => void navigator.clipboard.writeText(NOTICE)}>Copy message for the meeting chat</button>
           <label className="consent">
             <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> I have told everyone and they agree.
+          </label>
+          <label className="consent">
+            <input type="checkbox" checked={allowHelp} onChange={(e) => setAllowHelp(e.target.checked)} /> Optional: also prepare next steps for tasks said aloud (slides, messages, links, medicine). Nothing is sent without your click.
           </label>
           <div className="row">
             <button className="primary" disabled={!agreed} onClick={() => void start()}>Start recording</button>
@@ -320,6 +328,9 @@ export default function Recorder() {
         </div>
       )}
       {phase === "saving" && <p className="card">Saving the last words…</p>}
+      {live && allowHelp && session.current && segments.some((x) => MENTIONS_SLIDES.test(x.text)) && (
+        <Slides meetingId={session.current.meetingId} asked before={flush} />
+      )}
       {live && notes && <Flags flags={notes.flags} segments={segments} labels={labels} />}
       {live && liveError && <p className="muted">{liveError} Your transcript is still being saved.</p>}
       {live && notes && (notes.decisions.length > 0 || notes.actions.length > 0) && (
@@ -327,7 +338,12 @@ export default function Recorder() {
           <h2>Notes so far</h2>
           <ul>
             {notes.decisions.map((d) => <li key={d.id}><span className="tag">Decision</span> {d.text}</li>)}
-            {notes.actions.map((a) => <li key={a.id}><span className="tag">Action</span> {a.text}{a.due ? ` (due ${a.due})` : ""}</li>)}
+            {notes.actions.map((a) => (
+              <li key={a.id}>
+                <span className="tag">Action</span> {a.text}{a.due ? ` (due ${a.due})` : ""}
+                {a.help?.kind !== "slides" && <TaskHelp action={a} meetingId={session.current!.meetingId} before={flush} />}
+              </li>
+            ))}
           </ul>
         </section>
       )}

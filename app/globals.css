@@ -58,3 +58,7 @@ select, input[type="datetime-local"], input[type="password"], .grow, .suggestion
 .focus { font-size: 1.1rem; }
 li.done { text-decoration: line-through; color: var(--muted); }
 main:has(.banner) .brief, main:has(.banner) .idle-only { display: none; }
+.card.asked { background: var(--warn); border-color: #e0b84a; }
+.slide { border-top: 1px solid var(--line); padding-top: 8px; }
+.help { margin: 6px 0 10px; }
+.help.medicine { background: var(--warn); border: 1px solid #e0b84a; border-radius: 10px; padding: 10px 14px; }
