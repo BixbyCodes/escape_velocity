@@ -1,0 +1,261 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "@/lib/client/api";
+import { CaptureError, openMic, openTab, startPcm, type Capture } from "@/lib/client/capture";
+import { SttStream, type TokenReply } from "@/lib/client/stt";
+import { formatTime, speakerLabels } from "@/lib/speakers";
+import { percentile } from "@/lib/transcript";
+import type { Segment, Source } from "@/lib/types";
+import Transcript from "./Transcript";
+
+type Mode = "mic" | "tab" | "both";
+type Phase = "idle" | "consent" | "starting" | "recording" | "paused" | "saving";
+
+const MAX_MS = 90 * 60_000;
+const NOTICE = "Heads up: I'm recording and transcribing this meeting with Vinxa to write notes. Tell me if you'd rather I didn't.";
+
+type Session = {
+  meetingId: string;
+  capture: Capture;
+  streams: Map<Source, SttStream>;
+  recordedMs: number; // time spent recording, pauses excluded
+  resumedAt: number | null;
+  unsaved: Map<string, Segment>;
+  lags: number[];
+  simulated: boolean;
+};
+
+export default function Recorder() {
+  const router = useRouter();
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [mode, setMode] = useState<Mode>("mic");
+  const [agreed, setAgreed] = useState(false);
+  const [segments, setSegments] = useState<Segment[]>([]);
+  const [interim, setInterim] = useState<Partial<Record<Source, Segment[]>>>({});
+  const [elapsed, setElapsed] = useState(0);
+  const [lag, setLag] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [simulated, setSimulated] = useState(false);
+  const [captureEnded, setCaptureEnded] = useState(false);
+  const session = useRef<Session | null>(null);
+  const live = phase === "recording" || phase === "paused";
+
+  const clock = () => {
+    const s = session.current!;
+    return s.recordedMs + (s.resumedAt ? Date.now() - s.resumedAt : 0);
+  };
+
+  const flush = useCallback(async () => {
+    const s = session.current;
+    if (!s || !s.unsaved.size) return true;
+    const batch = [...s.unsaved.values()].slice(0, 200);
+    try {
+      await api(`/api/meetings/${s.meetingId}/segments`, "POST", { segments: batch });
+      batch.forEach((x) => s.unsaved.delete(x.id));
+      return true;
+    } catch {
+      setStatus("Could not save yet. Retrying…");
+      return false;
+    }
+  }, []);
+
+  const newStream = (source: Source) => {
+    const s = session.current!;
+    return new SttStream({
+      source,
+      language: "en",
+      getToken: async () => {
+        const reply = await api<TokenReply>("/api/stt-token", "POST", { meetingId: s.meetingId });
+        s.simulated = reply.provider === "mock";
+        setSimulated(s.simulated);
+        return reply;
+      },
+      onStatus: setStatus,
+      onResult: (parsed, lagMs) => {
+        if (!parsed.isFinal) {
+          if (!s.simulated) {
+            s.lags = [...s.lags.slice(-99), lagMs];
+            setLag(percentile(s.lags, 95));
+          }
+          setInterim((v) => ({ ...v, [source]: parsed.segments }));
+          return;
+        }
+        parsed.segments.forEach((x) => s.unsaved.set(x.id, x));
+        setInterim((v) => ({ ...v, [source]: [] }));
+        setSegments((v) => {
+          const byId = new Map(v.map((x) => [x.id, x]));
+          parsed.segments.forEach((x) => byId.set(x.id, x));
+          return [...byId.values()].sort((a, b) => a.startMs - b.startMs);
+        });
+      },
+    });
+  };
+
+  const closeStreams = async () => {
+    const s = session.current!;
+    await Promise.all([...s.streams.values()].map((x) => x.close()));
+    s.streams.clear();
+    setInterim({});
+  };
+
+  const stop = async () => {
+    const s = session.current;
+    if (!s) return;
+    setPhase("saving");
+    s.recordedMs = clock();
+    s.resumedAt = null;
+    await s.capture.stop();
+    setCaptureEnded(true);
+    await closeStreams();
+    for (let attempt = 0; attempt < 5 && s.unsaved.size; attempt++) {
+      if (!(await flush())) await new Promise((r) => setTimeout(r, 2000));
+    }
+    if (s.unsaved.size) {
+      setError("Some lines could not be saved. Check your connection and press Stop again.");
+      setPhase("paused");
+      return;
+    }
+    await api(`/api/meetings/${s.meetingId}`, "PATCH", { ended: true }).catch(() => {});
+    session.current = null;
+    router.push(`/m/${s.meetingId}?generate=1`);
+  };
+
+  const pause = async () => {
+    const s = session.current!;
+    s.recordedMs = clock();
+    s.resumedAt = null;
+    setPhase("paused");
+    await closeStreams(); // nothing is sent or billed while paused
+    await flush();
+  };
+
+  const resume = () => {
+    session.current!.resumedAt = Date.now();
+    setError(null);
+    setPhase("recording");
+  };
+
+  const start = async () => {
+    setPhase("starting");
+    setError(null);
+    const opened: [Source, MediaStream][] = [];
+    try {
+      // Tab sharing goes first: the browser only allows it directly after a click.
+      if (mode !== "mic") opened.push(["tab", await openTab()]);
+      if (mode !== "tab") opened.push(["mic", await openMic()]);
+      const { id } = await api<{ id: string }>("/api/meetings", "POST", { consent: true });
+      const s: Session = {
+        meetingId: id, capture: { stop: async () => {} }, streams: new Map(), recordedMs: 0,
+        resumedAt: Date.now(), unsaved: new Map(), lags: [], simulated: false,
+      };
+      session.current = s;
+      s.capture = await startPcm(opened, (source, chunk) => {
+        if (!s.resumedAt) return; // paused
+        let stream = s.streams.get(source);
+        if (!stream) {
+          stream = newStream(source);
+          s.streams.set(source, stream);
+        }
+        stream.push(chunk, clock());
+      });
+      opened.find(([source]) => source === "tab")?.[1].getTracks().forEach((t) =>
+        t.addEventListener("ended", () => setStatus("Tab sharing ended. Press Stop to finish and write the notes.")),
+      );
+      setSegments([]);
+      setCaptureEnded(false);
+      setPhase("recording");
+    } catch (e) {
+      opened.forEach(([, stream]) => stream.getTracks().forEach((t) => t.stop()));
+      session.current = null;
+      setError(e instanceof CaptureError || e instanceof Error ? e.message : "Could not start recording.");
+      setPhase("idle");
+    }
+  };
+
+  useEffect(() => {
+    if (!live && phase !== "saving") return;
+    const tick = setInterval(() => {
+      if (!live) return;
+      const ms = clock();
+      setElapsed(ms);
+      if (ms >= MAX_MS) void stop();
+    }, 500);
+    const save = setInterval(() => void (live && flush()), 3000);
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    const title = document.title;
+    document.title = phase === "paused" ? "⏸ Paused · Vinxa" : "● Recording · Vinxa";
+    return () => {
+      clearInterval(tick);
+      clearInterval(save);
+      window.removeEventListener("beforeunload", warn);
+      document.title = title;
+    };
+  }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Leaving the page must release the microphone.
+  useEffect(() => () => void session.current?.capture.stop(), []);
+
+  const pending = Object.values(interim).flat();
+  const labels = speakerLabels([...segments, ...pending], {});
+
+  return (
+    <section>
+      {live && (
+        <div className={`banner ${phase}`} role="status">
+          <span className="dot" /> {phase === "paused" ? "Paused. Nothing is being sent." : "Recording and transcribing"}
+          <span>{formatTime(elapsed)}</span>
+          {lag !== null && <span title="95th percentile delay from speech to text">lag {(lag / 1000).toFixed(1)} s</span>}
+        </div>
+      )}
+      {simulated && live && <p className="warn">Simulated transcript: no speech service is connected. These are not your words.</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      {status && live && <p className="warn">{status}</p>}
+
+      {(phase === "idle" || phase === "starting") && (
+        <div className="card center">
+          <fieldset>
+            <legend>What should we listen to?</legend>
+            {([["mic", "Microphone (in the room)"], ["tab", "A meeting tab"], ["both", "Both (online call)"]] as const).map(([value, text]) => (
+              <label key={value}>
+                <input type="radio" name="mode" checked={mode === value} onChange={() => setMode(value)} /> {text}
+              </label>
+            ))}
+          </fieldset>
+          {mode === "both" && <p className="muted">Wear headphones so the call is not heard twice.</p>}
+          <button className="record" disabled={phase === "starting"} onClick={() => { setAgreed(false); setPhase("consent"); }}>
+            {phase === "starting" ? "Starting…" : "Record"}
+          </button>
+        </div>
+      )}
+
+      {phase === "consent" && (
+        <div className="card" role="dialog" aria-labelledby="consent-title">
+          <h2 id="consent-title">Before you record</h2>
+          <p>Everyone in the meeting must know. Audio is sent to a speech service and the text to an AI service. We do not store the audio.</p>
+          <p className="quote">{NOTICE}</p>
+          <button onClick={() => void navigator.clipboard.writeText(NOTICE)}>Copy message for the meeting chat</button>
+          <label className="consent">
+            <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> I have told everyone and they agree.
+          </label>
+          <div className="row">
+            <button className="primary" disabled={!agreed} onClick={() => void start()}>Start recording</button>
+            <button onClick={() => setPhase("idle")}>Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {live && (
+        <div className="row">
+          {!captureEnded && (phase === "recording" ? <button onClick={() => void pause()}>Pause</button> : <button onClick={resume}>Resume</button>)}
+          <button className="primary" onClick={() => void stop()}>Stop and write notes</button>
+        </div>
+      )}
+      {phase === "saving" && <p className="card">Saving the last words…</p>}
+      {(live || phase === "saving") && <Transcript segments={segments} interim={pending} labels={labels} />}
+    </section>
+  );
+}
