@@ -9,6 +9,8 @@ Open a tab and start talking: live transcript with speaker labels, notes that gr
 warnings when statements clash, next steps for tasks said aloud (slides, calendar, message, medicine check),
 and a private list of feedback to work on. Nothing to install for users.
 
+Live: https://vinxa-web-snowy.vercel.app
+
 [Architecture and data flow](architecture/README.md)
 
 ## Run it
