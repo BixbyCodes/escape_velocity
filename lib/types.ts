@@ -52,6 +52,8 @@ export type Meeting = MeetingView & {
   compactedAt: number | null;
   /** The recorder agreed to have next steps prepared for tasks. */
   allowHelp: boolean;
+  /** The recorder agreed that short audio clips may be saved. */
+  allowClips: boolean;
 };
 
 export type Kind = "strength" | "improve";

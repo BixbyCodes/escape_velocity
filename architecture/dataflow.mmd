@@ -1,7 +1,7 @@
 flowchart TD
   P(["People in the meeting"]) -->|"1. told, and recorder confirms consent"| C["Consent screen<br/>optional: allow task help"]
   C -->|"2. voice and tab audio"| A["Browser capture<br/>100 ms pieces"]
-  A -->|"3. audio, never stored by us"| STT["Speech-to-text"]
+  A -->|"3. audio, not kept"| STT["Speech-to-text"]
   STT -->|"4. words, speaker, time"| L["Live transcript on screen"]
   L -->|"5. finished lines, every 3 s"| T[("Transcript")]
   T -->|"6. during the meeting and at stop"| N["AI: notes"]
@@ -18,3 +18,6 @@ flowchart TD
   T -->|"after chosen age"| CL["Cleanup: keep proof lines only"]
   CL --> T
   DEL(["User presses Delete"]) -->|"removes meeting, lines,<br/>notes, link, its growth quotes"| T
+  A -->|"last minute, memory only"| BUF["Clip buffer in the browser"]
+  BUF -->|"only if allowed AND Save is clicked"| CLIP[("Saved clips, max 30 s<br/>owner only")]
+  DEL --> CLIP

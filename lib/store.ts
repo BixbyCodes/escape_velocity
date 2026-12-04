@@ -10,16 +10,17 @@ const toMeeting = (r: Row): Meeting => ({
   shareId: (r.share_id as string | null) ?? null,
   compactedAt: r.compacted_at == null ? null : Number(r.compacted_at),
   allowHelp: Boolean(r.allow_help),
+  allowClips: Boolean(r.allow_clips),
   speakerNames: JSON.parse(r.speaker_names as string),
   notes: r.notes ? (JSON.parse(r.notes as string) as Notes) : null,
   highlights: JSON.parse(r.highlights as string) as number[],
 });
 
-export async function createMeeting(owner: string, title: string, allowHelp = false): Promise<string> {
+export async function createMeeting(owner: string, title: string, allowHelp = false, allowClips = false): Promise<string> {
   const q = await db();
   const id = randomUUID();
   const now = Date.now();
-  await q(`INSERT INTO meetings (id, owner_hash, title, created_at, consent_at, allow_help) VALUES ($1,$2,$3,$4,$5,$6)`, [id, owner, title, now, now, allowHelp]);
+  await q(`INSERT INTO meetings (id, owner_hash, title, created_at, consent_at, allow_help, allow_clips) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [id, owner, title, now, now, allowHelp, allowClips]);
   return id;
 }
 

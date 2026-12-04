@@ -4,8 +4,9 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client/api";
 import { CaptureError, openMic, openTab, startPcm, type Capture } from "@/lib/client/capture";
+import { ClipBuffer, toBase64 } from "@/lib/client/clips";
 import { SttStream, type TokenReply } from "@/lib/client/stt";
-import { MENTIONS_SLIDES } from "@/lib/mentions";
+import { MENTIONS_MONEY_OR_PROMISE, MENTIONS_SLIDES } from "@/lib/mentions";
 import { formatTime, speakerLabels } from "@/lib/speakers";
 import { percentile } from "@/lib/transcript";
 import type { Notes, Segment, Source } from "@/lib/types";
@@ -23,7 +24,10 @@ const LIVE_EVERY_MS = 90_000;
 const LIVE_SOON_MS = 20_000;
 // Words that usually mean a date or a task someone wants done.
 const TIMING = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|deadline|due|submit|send|medicine|tablet|schedule|book|order)\b/i;
-const NOTICE = "Heads up: I'm recording and transcribing this meeting with Vinxa to write notes. Tell me if you'd rather I didn't.";
+const notice = (clips: boolean) =>
+  `Heads up: I'm recording and transcribing this meeting with Vinxa to write notes.${clips ? " I may also save short audio clips of important moments." : ""} Tell me if you'd rather I didn't.`;
+
+type Moment = { key: string; startMs: number; endMs: number; text: string; audio: Uint8Array; saved: boolean };
 
 type Session = {
   meetingId: string;
@@ -38,6 +42,8 @@ type Session = {
   urgent: boolean;
   lastLive: number;
   liveRun: Promise<void> | null;
+  clips: ClipBuffer | null; // only when clips were allowed
+  asked: Set<string>;
 };
 
 export default function Recorder() {
@@ -47,6 +53,8 @@ export default function Recorder() {
   const [language, setLanguage] = useState("en");
   const [agreed, setAgreed] = useState(false);
   const [allowHelp, setAllowHelp] = useState(false);
+  const [allowClips, setAllowClips] = useState(false);
+  const [moments, setMoments] = useState<Moment[]>([]);
   const [segments, setSegments] = useState<Segment[]>([]);
   const [interim, setInterim] = useState<Partial<Record<Source, Segment[]>>>({});
   const [elapsed, setElapsed] = useState(0);
@@ -102,6 +110,12 @@ export default function Recorder() {
           return;
         }
         parsed.segments.forEach((x) => s.unsaved.set(x.id, x));
+        for (const line of parsed.segments) {
+          if (!s.clips || s.asked.has(line.id) || !MENTIONS_MONEY_OR_PROMISE.test(line.text)) continue;
+          s.asked.add(line.id);
+          // Wait a moment so the clip includes what was said just after.
+          setTimeout(() => offer(Math.max(0, line.startMs - 3000), line.endMs + 3000, line.text), 3000);
+        }
         s.fresh += parsed.segments.length;
         if (parsed.segments.some((x) => TIMING.test(x.text))) s.urgent = true;
         setInterim((v) => ({ ...v, [source]: [] }));
@@ -147,6 +161,33 @@ export default function Recorder() {
     }
   };
 
+  /** Hold a clip in memory and ask whether to save it. */
+  const offer = (fromMs: number, toMs: number, text: string) => {
+    const s = session.current;
+    const startMs = Math.round(Math.max(fromMs, toMs - 30_000));
+    const audio = s?.clips?.cut(startMs, toMs);
+    if (!audio) return;
+    const endMs = startMs + Math.round((audio.length - 44) / 32);
+    setMoments((v) => [...v.slice(-9), { key: `${startMs}-${Date.now()}`, startMs, endMs, text, audio, saved: false }]);
+  };
+
+  const saveMoment = async (m: Moment) => {
+    const s = session.current;
+    if (!s) return;
+    try {
+      await api(`/api/meetings/${s.meetingId}/clips`, "POST", { startMs: m.startMs, endMs: m.endMs, text: m.text.slice(0, 1000), audio: toBase64(m.audio) });
+      setMoments((v) => v.map((x) => (x.key === m.key ? { ...x, saved: true } : x)));
+    } catch (e) {
+      setStatus((e as Error).message);
+    }
+  };
+
+  const saveRecent = () => {
+    const now = clock();
+    const said = segments.filter((x) => x.endMs > now - 20_000).map((x) => x.text).join(" ");
+    offer(Math.max(0, now - 20_000), now, said || "Saved by hand");
+  };
+
   const closeStreams = async () => {
     const s = session.current!;
     await Promise.all([...s.streams.values()].map((x) => x.close()));
@@ -161,6 +202,7 @@ export default function Recorder() {
     s.recordedMs = clock();
     s.resumedAt = null;
     await s.capture.stop();
+    s.clips?.clear(); // unsaved audio is gone
     setCaptureEnded(true);
     await closeStreams();
     for (let attempt = 0; attempt < 5 && s.unsaved.size; attempt++) {
@@ -200,15 +242,17 @@ export default function Recorder() {
       // Tab sharing goes first: the browser only allows it directly after a click.
       if (mode !== "mic") opened.push(["tab", await openTab()]);
       if (mode !== "tab") opened.push(["mic", await openMic()]);
-      const { id } = await api<{ id: string }>("/api/meetings", "POST", { consent: true, allowHelp });
+      const { id } = await api<{ id: string }>("/api/meetings", "POST", { consent: true, allowHelp, allowClips });
       const s: Session = {
         meetingId: id, capture: { stop: async () => {} }, streams: new Map(), recordedMs: 0,
         resumedAt: Date.now(), unsaved: new Map(), lags: [], simulated: false,
         fresh: 0, urgent: false, lastLive: Date.now() - LIVE_EVERY_MS + 30_000, liveRun: null,
+        clips: allowClips ? new ClipBuffer() : null, asked: new Set(),
       };
       session.current = s;
       s.capture = await startPcm(opened, (source, chunk) => {
         if (!s.resumedAt) return; // paused
+        s.clips?.push(source, chunk, clock()); // copies before the chunk is sent on
         let stream = s.streams.get(source);
         if (!stream) {
           stream = newStream(source);
@@ -222,6 +266,7 @@ export default function Recorder() {
       setSegments([]);
       setCaptureEnded(false);
       setNotes(null);
+      setMoments([]);
       setLiveError(null);
       setHighlights(0);
       setPhase("recording");
@@ -295,7 +340,7 @@ export default function Recorder() {
               </select>
             </label>
           </p>
-          <button className="record" disabled={phase === "starting"} onClick={() => { setAgreed(false); setAllowHelp(false); setPhase("consent"); }}>
+          <button className="record" disabled={phase === "starting"} onClick={() => { setAgreed(false); setAllowHelp(false); setAllowClips(false); setPhase("consent"); }}>
             {phase === "starting" ? "Starting…" : "Record"}
           </button>
         </div>
@@ -304,14 +349,17 @@ export default function Recorder() {
       {phase === "consent" && (
         <div className="card" role="dialog" aria-labelledby="consent-title">
           <h2 id="consent-title">Before you record</h2>
-          <p>Everyone in the meeting must know. Audio is sent to a speech service and the text to an AI service. We do not store the audio.</p>
-          <p className="quote">{NOTICE}</p>
-          <button onClick={() => void navigator.clipboard.writeText(NOTICE)}>Copy message for the meeting chat</button>
+          <p>Everyone in the meeting must know. Audio is sent to a speech service and the text to an AI service. We do not keep the audio, except short clips if you allow them below and press Save.</p>
+          <p className="quote">{notice(allowClips)}</p>
+          <button onClick={() => void navigator.clipboard.writeText(notice(allowClips))}>Copy message for the meeting chat</button>
           <label className="consent">
             <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> I have told everyone and they agree.
           </label>
           <label className="consent">
             <input type="checkbox" checked={allowHelp} onChange={(e) => setAllowHelp(e.target.checked)} /> Optional: also prepare next steps for tasks said aloud (slides, messages, links, medicine). Nothing is sent without your click.
+          </label>
+          <label className="consent">
+            <input type="checkbox" checked={allowClips} onChange={(e) => setAllowClips(e.target.checked)} /> Optional: allow saving short audio clips of important moments (up to 30 seconds, only when you press Save). Tell everyone.
           </label>
           <div className="row">
             <button className="primary" disabled={!agreed} onClick={() => void start()}>Start recording</button>
@@ -324,10 +372,24 @@ export default function Recorder() {
         <div className="row">
           {!captureEnded && (phase === "recording" ? <button onClick={() => void pause()}>Pause</button> : <button onClick={resume}>Resume</button>)}
           <button onClick={() => void highlight()}>★ Highlight this moment{highlights ? ` (${highlights})` : ""}</button>
+          {allowClips && phase === "recording" && <button onClick={saveRecent}>🎙 Keep the last 20 seconds</button>}
           <button className="primary" onClick={() => void stop()}>Stop and write notes</button>
         </div>
       )}
       {phase === "saving" && <p className="card">Saving the last words…</p>}
+      {live && moments.map((m) => (
+        <div key={m.key} className="flag">
+          <strong>{m.saved ? "✓ Clip saved" : "Save this clip?"}</strong> <span className="muted">{formatTime(m.startMs)} to {formatTime(m.endMs)}</span>
+          <p>“{m.text.slice(0, 200)}”</p>
+          {!m.saved && (
+            <div className="row">
+              <button className="primary" onClick={() => void saveMoment(m)}>Save clip</button>
+              <button onClick={() => setMoments((v) => v.filter((x) => x.key !== m.key))}>Discard</button>
+            </div>
+          )}
+        </div>
+      ))}
+      {live && moments.some((m) => !m.saved) && <p className="muted">Unsaved clips are thrown away when you stop.</p>}
       {live && allowHelp && session.current && segments.some((x) => MENTIONS_SLIDES.test(x.text)) && (
         <Slides meetingId={session.current.meetingId} asked before={flush} />
       )}

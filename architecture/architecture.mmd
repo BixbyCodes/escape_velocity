@@ -17,7 +17,7 @@ flowchart TB
   end
 
   subgraph X["3. Storage and outside services"]
-    DB[("Postgres<br/>text only, no audio")]
+    DB[("Postgres<br/>text, plus short clips<br/>a user chose to save")]
     LLM["AI model<br/>Claude"]
     OUT["Discord, Telegram,<br/>Jira / Azure DevOps"]
   end

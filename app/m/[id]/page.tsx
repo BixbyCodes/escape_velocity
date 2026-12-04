@@ -7,6 +7,7 @@ import Flags from "@/components/Flags";
 import Highlights from "@/components/Highlights";
 import NotesBlock from "@/components/Notes";
 import Reminder from "@/components/Reminder";
+import SavedMoments from "@/components/SavedMoments";
 import Slides from "@/components/Slides";
 import TaskHelp from "@/components/TaskHelp";
 import Transcript from "@/components/Transcript";
@@ -100,7 +101,7 @@ export default function MeetingPage({ params }: { params: Promise<{ id: string }
   };
 
   const remove = async () => {
-    if (!window.confirm("Delete this meeting, its transcript, notes and share link? This cannot be undone.")) return;
+    if (!window.confirm("Delete this meeting, its transcript, notes, saved audio clips and share link? This cannot be undone.")) return;
     try {
       await api(url, "DELETE");
       router.push("/");
@@ -141,6 +142,7 @@ export default function MeetingPage({ params }: { params: Promise<{ id: string }
       {meeting.notes && (
         <Flags flags={meeting.notes.flags ?? []} segments={segments} labels={labels} onDecide={(flagId, change) => void patch({ flag: { id: flagId, ...change } })} />
       )}
+      <SavedMoments meetingId={id} />
       <Highlights at={meeting.highlights} segments={segments} onJump={(segmentId) => setHighlighted([segmentId])} />
       {meeting.notes && (
         <NotesBlock notes={meeting.notes} segments={segments} onProof={setHighlighted} onDone={(actionId, done) => void markDone(actionId, done)}

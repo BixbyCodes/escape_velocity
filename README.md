@@ -48,12 +48,15 @@ Any Node host with HTTPS and Postgres. Set the variables above in the host's set
 
 ## How it works
 
-Audio goes from the browser straight to the speech service using a short-lived token. Our server never receives
-or stores audio. Text and notes are stored in Postgres. Share links are read-only and can be switched off.
+Audio goes from the browser straight to the speech service using a short-lived token. Full recordings are never
+sent to or stored by our server. The one exception is opt-in: a clip of up to 30 seconds that the user chooses to
+save (for example when money is promised). Text and notes are stored in Postgres. Share links are read-only and can be switched off.
 Growth points are private and never appear on a share link or export.
 
 ## Known limits
 
+- A saved clip shows what was heard. It is not by itself legal proof.
+- Only the last minute of audio is held in memory; unsaved clips are lost when recording stops.
 - Task help is a draft. Speech recognition can mishear names, including medicine names; a person must check.
   Not approved or suitable for real medical use: demonstrate with made-up data only.
 - `npm audit` reports a flaw in `image-size`, used by the PowerPoint library for pictures. Our slides are text only.

@@ -55,7 +55,7 @@ export default function Settings() {
       <h1>Settings</h1>
       <section className="card">
         <h2>How long to keep full transcripts</h2>
-        <p className="muted">After this time we keep your notes and the lines that prove them, and delete the rest of the transcript. Audio is never stored.</p>
+        <p className="muted">After this time we keep your notes and the lines that prove them, and delete the rest of the transcript. Audio is not kept, except clips you chose to save; those stay until you delete them.</p>
         {days !== null && (
           <select aria-label="Keep full transcripts for" value={days} onChange={(e) => void keepFor(Number(e.target.value))}>
             {KEEP.map(([value, label]) => <option key={value} value={value}>{label}</option>)}

@@ -32,6 +32,9 @@ try {
   const permission = page.getByLabel(/prepare next steps/);
   if (await permission.isChecked()) throw new Error("task help must be off until allowed");
   await permission.check();
+  const clips = page.getByLabel(/allow saving short audio clips/);
+  if (await clips.isChecked()) throw new Error("audio clips must be off until allowed");
+  await clips.check();
   await start.click();
   await page.getByText("Recording and transcribing").waitFor();
   if (!(await page.title()).includes("Recording")) throw new Error("tab title has no recording indicator");
@@ -66,6 +69,17 @@ try {
   await shot("medicine");
   step("task help appears during the meeting; medicine needs a check first");
 
+  // Money owed: the app asks, and saves audio only on a click.
+  await page.getByText("Save this clip?").first().waitFor({ timeout: 60000 });
+  const stored = [];
+  page.on("request", (r) => r.method() === "POST" && r.url().endsWith("/clips") && stored.push(r.url()));
+  await page.waitForTimeout(500);
+  if (stored.length) throw new Error("audio uploaded without a click");
+  await page.getByRole("button", { name: "Save clip" }).first().click();
+  await page.getByText("✓ Clip saved").waitFor();
+  await shot("clip");
+  step("a money line offers a clip, saved only on a click");
+
   // The simulated script says "by Tuesday" and later "after Monday".
   await page.getByText("Which day is the deadline?").waitFor({ timeout: 60000 });
   await page.getByRole("heading", { name: "Notes so far" }).waitFor();
@@ -88,6 +102,13 @@ try {
   await page.getByPlaceholder("Type a name").first().blur();
   await page.getByRole("option", { name: "Utsav" }).first().waitFor({ state: "attached" });
   step("speaker rename");
+
+  await page.getByRole("heading", { name: "Saved moments" }).waitFor();
+  const clipUrl = new URL(await page.locator("audio").first().getAttribute("src"), base).toString();
+  const audio = await page.request.get(clipUrl);
+  if (audio.headers()["content-type"] !== "audio/wav" || (await audio.body()).length < 10000) throw new Error("clip audio missing");
+  await page.waitForFunction(() => document.querySelector("audio").duration > 1);
+  step("saved clip can be played by its owner");
 
   await page.getByRole("heading", { name: "How this meeting went" }).waitFor();
   await page.getByRole("heading", { name: "Tips for next time" }).waitFor();
@@ -120,6 +141,8 @@ try {
   const meetingId = page.url().split("/m/")[1];
   const stranger = await viewer.request.get(`${base}/api/meetings/${meetingId}`);
   if (stranger.status() !== 404) throw new Error("another browser can read the meeting");
+  if (await viewer.locator("audio").count()) throw new Error("share page exposes audio");
+  if ((await viewer.request.get(clipUrl)).status() !== 404) throw new Error("another browser can play the clip");
   step("read-only share link; other browsers cannot open the owner view");
   await shot("notes");
 
@@ -170,7 +193,8 @@ try {
   await page.waitForURL(`${base}/`);
   const gone = await viewer.goto(link);
   if (gone.status() !== 404) throw new Error("share link still works after delete");
-  step("delete removes the meeting and its share link");
+  if ((await page.request.get(clipUrl)).status() !== 404) throw new Error("clip survived deleting the meeting");
+  step("delete removes the meeting, its share link and its audio");
 
   // Without the extra permission, no drafts or medicine fields appear or are stored.
   await page.goto(base);
@@ -186,6 +210,11 @@ try {
     throw new Error("task help produced without permission");
   }
   step("no task help without permission");
+
+  if (await page.getByRole("heading", { name: "Saved moments" }).count()) throw new Error("clip saved without permission");
+  const refused = await page.request.post(`${base}/api/meetings/${page.url().split("/m/")[1]}/clips`, { data: { startMs: 0, endMs: 100, text: "x", audio: "UklGRg==" } });
+  if (refused.status() !== 403) throw new Error("server accepted audio without permission");
+  step("server refuses audio without permission");
 
   if (problems.length) throw new Error(`page errors: ${problems.join(" | ")}`);
   console.log("ALL PASSED");
