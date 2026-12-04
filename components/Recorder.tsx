@@ -22,8 +22,12 @@ const MAX_MS = 90 * 60_000;
 // Live notes: every 90 s, or after 20 s when someone mentions a day or deadline. Each update costs money.
 const LIVE_EVERY_MS = 90_000;
 const LIVE_SOON_MS = 20_000;
+// A second mention of a day or time may clash with the first: look almost at once.
+const CLASH_SOON_MS = 8_000;
 // Words that usually mean a date or a task someone wants done.
 const TIMING = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|deadline|due|submit|send|medicine|tablet|schedule|book|order)\b/i;
+// Only days, dates and clock times can clash with each other.
+const WHEN = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|tonight|morning|afternoon|evening|noon|midnight|\d{1,2}\s?(am|pm)|\d{1,2}:\d{2}|\d{1,2}(st|nd|rd|th)|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b/i;
 const notice = (clips: boolean) =>
   `Heads up: I'm recording and transcribing this meeting with Vinxa to write notes.${clips ? " I may also save short audio clips of important moments." : ""} Tell me if you'd rather I didn't.`;
 
@@ -40,6 +44,7 @@ type Session = {
   simulated: boolean;
   fresh: number; // lines not yet covered by live notes
   urgent: boolean;
+  whenHits: number; // lines that named a day or time
   lastLive: number;
   liveRun: Promise<void> | null;
   clips: ClipBuffer | null; // only when clips were allowed
@@ -120,6 +125,7 @@ export default function Recorder() {
         }
         s.fresh += parsed.segments.length;
         if (parsed.segments.some((x) => TIMING.test(x.text))) s.urgent = true;
+        for (const x of parsed.segments) if (WHEN.test(x.text)) s.whenHits++;
         setInterim((v) => ({ ...v, [source]: [] }));
         setSegments((v) => {
           const byId = new Map(v.map((x) => [x.id, x]));
@@ -134,12 +140,14 @@ export default function Recorder() {
     const s = session.current;
     if (!s || s.liveRun || !s.fresh) return;
     const since = Date.now() - s.lastLive;
-    if (since < (s.urgent ? LIVE_SOON_MS : LIVE_EVERY_MS)) return;
+    const wait = s.whenHits >= 2 ? CLASH_SOON_MS : s.urgent ? LIVE_SOON_MS : LIVE_EVERY_MS;
+    if (since < wait) return;
     const covered = s.fresh;
     s.liveRun = (async () => {
       try {
         if (!(await flush())) return;
         s.urgent = false;
+        s.whenHits = 0;
         s.lastLive = Date.now();
         const reply = await api<{ notes: Notes }>(`/api/meetings/${s.meetingId}/live`, "POST");
         s.fresh = Math.max(0, s.fresh - covered);
@@ -249,7 +257,7 @@ export default function Recorder() {
       const s: Session = {
         meetingId: id, capture: { stop: async () => {} }, streams: new Map(), recordedMs: 0,
         resumedAt: Date.now(), unsaved: new Map(), lags: [], simulated: false,
-        fresh: 0, urgent: false, lastLive: Date.now() - LIVE_EVERY_MS + 30_000, liveRun: null,
+        fresh: 0, urgent: false, whenHits: 0, lastLive: Date.now() - LIVE_EVERY_MS + 30_000, liveRun: null,
         clips: allowClips ? new ClipBuffer() : null, asked: new Set(),
       };
       session.current = s;
