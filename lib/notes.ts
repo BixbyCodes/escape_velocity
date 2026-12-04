@@ -69,7 +69,7 @@ export function applyUpdate(draft: Draft, update: Update, ordered: Segment[]): D
     const at = list.findIndex((x) => x.id === item.id);
     const id = at >= 0 ? item.id! : `i${next.nextId++}`;
     const value = item.type === "decision" ? { id, text: item.text, segmentIds } : { id, text: item.text, owner: item.owner, due: item.due, segmentIds };
-    if (at >= 0) list[at] = value as never;
+    if (at >= 0) list[at] = { ...list[at], ...value } as never; // keeps "done"
     else list.push(value as never);
   }
 
@@ -134,3 +134,8 @@ export async function advance(draft: Draft, segments: Segment[], names: Record<s
 }
 
 export const toNotes = ({ summary, decisions, actions, flags, simulated }: Draft): Notes => ({ summary, decisions, actions, flags, simulated });
+
+/** After a full rewrite, keep what people already ticked off. */
+export function keepDone(actions: Draft["actions"], previous: Draft["actions"]): Draft["actions"] {
+  return actions.map((a) => (previous.some((p) => p.done && p.segmentIds.some((id) => a.segmentIds.includes(id))) ? { ...a, done: true } : a));
+}

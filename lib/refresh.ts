@@ -1,4 +1,4 @@
-import { advance, emptyDraft, keepDecisions } from "./notes";
+import { advance, emptyDraft, keepDecisions, keepDone } from "./notes";
 import { getDraft, getSegments, saveDraft } from "./store";
 import type { Draft, Meeting } from "./types";
 
@@ -9,7 +9,10 @@ export async function refreshDraft(meeting: Meeting, rebuild = false): Promise<D
     const segments = await getSegments(meeting.id);
     const base = rebuild || !draft ? emptyDraft() : draft;
     const next = await advance(base, segments, meeting.speakerNames);
-    if (rebuild && draft) next.flags = keepDecisions(next.flags, draft.flags);
+    if (rebuild && draft) {
+      next.flags = keepDecisions(next.flags, draft.flags);
+      next.actions = keepDone(next.actions, draft.actions);
+    }
     if (next === draft) return draft;
     if (!segments.length) next.summary = "Nothing was transcribed in this recording.";
     if (await saveDraft(meeting.id, next, version)) return next;

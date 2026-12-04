@@ -11,7 +11,7 @@ export type Segment = {
 };
 
 export type Decision = { id: string; text: string; segmentIds: string[] };
-export type Action = { id: string; text: string; owner: string | null; due: string | null; segmentIds: string[] };
+export type Action = { id: string; text: string; owner: string | null; due: string | null; segmentIds: string[]; done?: boolean };
 
 /** Two statements that may not agree. The AI asks; a person decides. */
 export type Flag = {
@@ -43,4 +43,19 @@ export type MeetingView = {
   highlights: number[];
 };
 
-export type Meeting = MeetingView & { id: string; shareId: string | null };
+export type Meeting = MeetingView & { id: string; shareId: string | null; compactedAt: number | null };
+
+export type Kind = "strength" | "improve";
+
+/** Private to its owner. Never part of a share link or export. */
+export type GrowthPoint = {
+  id: string;
+  kind: Kind;
+  text: string;
+  quote: string | null;
+  meetingId: string | null;
+  segmentId: string | null;
+  createdAt: number;
+  focus: boolean;
+  checkins: { at: number; result: "yes" | "partly" | "no" }[];
+};

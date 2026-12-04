@@ -5,13 +5,17 @@ import { chromium } from "playwright";
 const base = process.env.BASE_URL ?? "http://localhost:3100";
 const shots = process.env.SHOTS_DIR;
 const browser = await chromium.launch({
-  channel: process.env.BROWSER_CHANNEL ?? "chrome",
+  // Playwright's own Chromium by default. Set BROWSER_CHANNEL=chrome or msedge to test those.
+  channel: process.env.BROWSER_CHANNEL ?? "chromium",
   args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
 });
 const context = await browser.newContext({ permissions: ["microphone"], acceptDownloads: true });
 const page = await context.newPage();
 const problems = [];
 page.on("pageerror", (e) => problems.push(e.message));
+// Tell a crash of the page or browser apart from a failing check.
+page.on("crash", () => problems.push("page crashed"));
+browser.on("disconnected", () => problems.push(`browser closed at ${new Date().toISOString()}`));
 page.on("dialog", (d) => d.accept());
 
 const step = (name) => console.log(`ok  ${name}`);
@@ -65,6 +69,22 @@ try {
   await page.getByRole("option", { name: "Utsav" }).first().waitFor({ state: "attached" });
   step("speaker rename");
 
+  await page.getByRole("heading", { name: "How this meeting went" }).waitFor();
+  await page.getByRole("checkbox", { name: /^Done:/ }).first().check();
+  const reminder = await page.getByRole("link", { name: "Google Calendar" }).getAttribute("href");
+  if (!reminder.startsWith("https://calendar.google.com/")) throw new Error("no calendar link");
+  step("meeting facts, tick off a task, calendar link");
+
+  await page.getByRole("button", { name: "Find feedback said in this meeting" }).click();
+  await page.getByRole("button", { name: "This is about me, keep it" }).first().waitFor();
+  if ((await (await page.request.get(`${base}/api/growth`)).json()).points.length) throw new Error("a point was saved before being accepted");
+  while (await page.getByRole("button", { name: "This is about me, keep it" }).count()) {
+    const before = await page.getByRole("button", { name: "This is about me, keep it" }).count();
+    await page.getByRole("button", { name: "This is about me, keep it" }).first().click();
+    await page.waitForFunction((n) => document.querySelectorAll(".suggestion").length < n, before);
+  }
+  step("feedback suggestions are kept only when accepted");
+
   await page.getByRole("button", { name: "Create share link" }).click();
   const link = await page.locator('a[href*="/s/"]').getAttribute("href");
   const viewer = await (await browser.newContext()).newPage();
@@ -73,6 +93,7 @@ try {
   await viewer.getByRole("heading", { name: "Action items" }).waitFor();
   await viewer.getByText("Utsav").first().waitFor();
   await viewer.getByText("Confirmed: Tuesday").waitFor();
+  if (await viewer.getByText(/Feedback for you|My growth focus/).count()) throw new Error("share page exposes private growth");
   if (await viewer.getByRole("button", { name: /Delete|share/i }).count()) throw new Error("share page is not read-only");
   const meetingId = page.url().split("/m/")[1];
   const stranger = await viewer.request.get(`${base}/api/meetings/${meetingId}`);
@@ -91,8 +112,39 @@ try {
   await page.getByText("No meeting matches.").waitFor();
   step("search");
 
+  await page.goto(`${base}/growth`);
+  await page.getByText("You should let others finish speaking.").first().waitFor();
+  await page.getByRole("button", { name: "Make this my focus" }).first().click();
+  await page.getByRole("heading", { name: /Current focus/ }).waitFor();
+  await page.getByRole("button", { name: "Partly" }).click();
+  await page.getByText(/partly/).last().waitFor();
+  await page.getByLabel("Feedback").fill("Great preparation");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByText("Great preparation").waitFor();
+  await shot("growth");
+  step("growth list, focus, check-in and typed point");
+
+  await page.goto(base);
+  await page.getByRole("heading", { name: "Before your next meeting" }).waitFor();
+  await page.getByText("Your focus:").waitFor();
+  await page.getByText("Last time:").waitFor();
+  await page.getByLabel("Question about past meetings").fill("what about the report?");
+  await page.getByRole("button", { name: "Ask" }).click();
+  await page.getByText(/Simulated answer\./).waitFor();
+  await shot("home");
+  step("briefing and asking past meetings");
+
+  await page.goto(`${base}/settings`);
+  await page.getByLabel("Keep full transcripts for").selectOption("90");
+  await page.getByText("Saved.").waitFor();
+  await page.getByPlaceholder("Channel webhook URL").fill("https://example.com/not-discord");
+  await page.getByRole("button", { name: "Send a test message" }).click();
+  await page.getByText("That address is not allowed.").waitFor();
+  await page.getByPlaceholder("Channel webhook URL").fill("");
+  step("settings: retention, and unsafe address refused");
+
   await page.goto(`${base}/m/${meetingId}`);
-  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
   await page.waitForURL(`${base}/`);
   const gone = await viewer.goto(link);
   if (gone.status() !== 404) throw new Error("share link still works after delete");

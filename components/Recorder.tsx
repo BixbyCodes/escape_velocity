@@ -15,10 +15,10 @@ type Mode = "mic" | "tab" | "both";
 type Phase = "idle" | "consent" | "starting" | "recording" | "paused" | "saving";
 
 const MAX_MS = 90 * 60_000;
-// Live notes: every 90 s, or after 10 s when someone mentions a day or deadline.
+// Live notes: every 90 s, or after 20 s when someone mentions a day or deadline. Each update costs money.
 const LIVE_EVERY_MS = 90_000;
-const LIVE_SOON_MS = 10_000;
-const TIMING = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|tomorrow|tonight|week|month|deadline|due|submit)\b/i;
+const LIVE_SOON_MS = 20_000;
+const TIMING = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|tomorrow|deadline|due|submit)\b/i;
 const NOTICE = "Heads up: I'm recording and transcribing this meeting with Vinxa to write notes. Tell me if you'd rather I didn't.";
 
 type Session = {
@@ -40,6 +40,7 @@ export default function Recorder() {
   const router = useRouter();
   const [phase, setPhase] = useState<Phase>("idle");
   const [mode, setMode] = useState<Mode>("mic");
+  const [language, setLanguage] = useState("en");
   const [agreed, setAgreed] = useState(false);
   const [segments, setSegments] = useState<Segment[]>([]);
   const [interim, setInterim] = useState<Partial<Record<Source, Segment[]>>>({});
@@ -78,7 +79,7 @@ export default function Recorder() {
     const s = session.current!;
     return new SttStream({
       source,
-      language: "en",
+      language,
       getToken: async () => {
         const reply = await api<TokenReply>("/api/stt-token", "POST", { meetingId: s.meetingId });
         s.simulated = reply.provider === "mock";
@@ -279,6 +280,16 @@ export default function Recorder() {
             ))}
           </fieldset>
           {mode === "both" && <p className="muted">Wear headphones so the call is not heard twice.</p>}
+          <p>
+            <label>
+              Language{" "}
+              <select value={language} onChange={(e) => setLanguage(e.target.value)}>
+                <option value="en">English</option>
+                <option value="hi">Hindi</option>
+                <option value="multi">Mixed languages</option>
+              </select>
+            </label>
+          </p>
           <button className="record" disabled={phase === "starting"} onClick={() => { setAgreed(false); setPhase("consent"); }}>
             {phase === "starting" ? "Starting…" : "Record"}
           </button>

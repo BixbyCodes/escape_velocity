@@ -8,6 +8,7 @@ const toMeeting = (r: Row): Meeting => ({
   createdAt: Number(r.created_at),
   endedAt: r.ended_at == null ? null : Number(r.ended_at),
   shareId: (r.share_id as string | null) ?? null,
+  compactedAt: r.compacted_at == null ? null : Number(r.compacted_at),
   speakerNames: JSON.parse(r.speaker_names as string),
   notes: r.notes ? (JSON.parse(r.notes as string) as Notes) : null,
   highlights: JSON.parse(r.highlights as string) as number[],
@@ -153,4 +154,11 @@ export async function addHighlight(id: string, atMs: number) {
   const rows = await q(`SELECT highlights FROM meetings WHERE id = $1`, [id]);
   const list = [...new Set([...(JSON.parse((rows[0]?.highlights as string) ?? "[]") as number[]), atMs])].sort((a, b) => a - b).slice(0, 200);
   await q(`UPDATE meetings SET highlights = $2 WHERE id = $1`, [id, JSON.stringify(list)]);
+}
+
+export async function setActionDone(meeting: Meeting, actionId: string, done: boolean) {
+  const apply = <T extends Notes>(notes: T): T => ({ ...notes, actions: notes.actions.map((a) => (a.id === actionId ? { ...a, done } : a)) });
+  const { draft, version } = await getDraft(meeting.id);
+  if (draft) await saveDraft(meeting.id, apply(draft), version);
+  if (meeting.notes) await saveNotes(meeting.id, apply(meeting.notes));
 }

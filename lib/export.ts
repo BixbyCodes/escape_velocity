@@ -16,7 +16,7 @@ export function toMarkdown(meeting: MeetingView, segments: Segment[]): string {
     out.push("", "## Action items", "");
     out.push(
       ...(n.actions.length
-        ? n.actions.map((a) => `- [ ] ${a.text} (owner: ${a.owner ?? "unassigned"}${a.due ? `, due: ${a.due}` : ""})${at(a.segmentIds)}`)
+        ? n.actions.map((a) => `- [${a.done ? "x" : " "}] ${a.text} (owner: ${a.owner ?? "unassigned"}${a.due ? `, due: ${a.due}` : ""})${at(a.segmentIds)}`)
         : ["None recorded."]),
     );
     out.push("");

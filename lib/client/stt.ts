@@ -139,6 +139,8 @@ const SCRIPT = [
   [0, "Agreed, we launch on Friday."],
   [1, "I will send the final copy to the design team by Wednesday."],
   [0, "Great, I will update the customers after the launch."],
+  [1, "You explained the plan really well."],
+  [0, "You should let others finish speaking."],
   [0, "Please submit the report by Tuesday."],
   [1, "Actually, do it after Monday."],
 ] as const;

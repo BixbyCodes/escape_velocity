@@ -7,7 +7,10 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
-        <header className="noprint"><a href="/">Vinxa Web</a></header>
+        <header className="noprint">
+          <a href="/">Vinxa Web</a>
+          <nav><a href="/growth">My growth</a><a href="/settings">Settings</a></nav>
+        </header>
         <main>{children}</main>
       </body>
     </html>

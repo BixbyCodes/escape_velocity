@@ -1,7 +1,9 @@
 import { formatTime } from "@/lib/speakers";
 import type { Notes, Segment } from "@/lib/types";
 
-export default function NotesBlock({ notes, segments, onProof }: { notes: Notes; segments: Segment[]; onProof?: (ids: string[]) => void }) {
+type Props = { notes: Notes; segments: Segment[]; onProof?: (ids: string[]) => void; onDone?: (actionId: string, done: boolean) => void };
+
+export default function NotesBlock({ notes, segments, onProof, onDone }: Props) {
   const proof = (ids: string[]) => {
     const first = segments.find((s) => s.id === ids[0]);
     if (!first) return null;
@@ -24,7 +26,10 @@ export default function NotesBlock({ notes, segments, onProof }: { notes: Notes;
       {notes.actions.length ? (
         <ul>
           {notes.actions.map((a, i) => (
-            <li key={i}>
+            <li key={i} className={a.done ? "done" : undefined}>
+              {onDone ? (
+                <input type="checkbox" aria-label={`Done: ${a.text}`} checked={Boolean(a.done)} onChange={(e) => onDone(a.id, e.target.checked)} />
+              ) : a.done ? "✓ " : null}{" "}
               {a.text} <span className="tag">{a.owner ?? "Unassigned"}</span>
               {a.due && <span className="tag">Due {a.due}</span>} {proof(a.segmentIds)}
             </li>

@@ -2,12 +2,17 @@
 
 import { useRouter } from "next/navigation";
 import { use, useEffect, useRef, useState } from "react";
+import Feedback from "@/components/Feedback";
 import Flags from "@/components/Flags";
 import Highlights from "@/components/Highlights";
 import NotesBlock from "@/components/Notes";
+import Reminder from "@/components/Reminder";
 import Transcript from "@/components/Transcript";
 import { api } from "@/lib/client/api";
-import { speakerLabels } from "@/lib/speakers";
+import { chatTargets, EMPTY, loadConnections, sendTo, type Connections } from "@/lib/client/connections";
+import type { Target } from "@/lib/send";
+import { formatTime, speakerLabels } from "@/lib/speakers";
+import { meetingStats } from "@/lib/stats";
 import type { Meeting, Notes, Segment } from "@/lib/types";
 
 export default function MeetingPage({ params }: { params: Promise<{ id: string }> }) {
@@ -20,6 +25,8 @@ export default function MeetingPage({ params }: { params: Promise<{ id: string }
   const [highlighted, setHighlighted] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [connections, setConnections] = useState<Connections>(EMPTY);
+  const [sent, setSent] = useState<string | null>(null);
   const started = useRef(false);
   const url = `/api/meetings/${id}`;
 
@@ -37,6 +44,8 @@ export default function MeetingPage({ params }: { params: Promise<{ id: string }
       const { notes } = await api<{ notes: Notes }>(`${url}/notes${rebuild ? "?rebuild" : ""}`, "POST");
       setMeeting((m) => (m ? { ...m, notes } : m));
       setReadyIn((Date.now() - from) / 1000);
+      const saved = loadConnections();
+      if (!rebuild && saved.auto) for (const t of chatTargets(saved)) await deliver(t);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -44,9 +53,19 @@ export default function MeetingPage({ params }: { params: Promise<{ id: string }
     }
   };
 
+  const deliver = async (to: Target) => {
+    try {
+      await sendTo(to, "meeting", id);
+      setSent(`Sent to ${to.target}.`);
+    } catch (e) {
+      setSent(`${to.target}: ${(e as Error).message}`);
+    }
+  };
+
   useEffect(() => {
     if (started.current) return;
     started.current = true;
+    setConnections(loadConnections());
     load()
       .then(() => {
         if (new URLSearchParams(window.location.search).has("generate")) {
@@ -66,6 +85,17 @@ export default function MeetingPage({ params }: { params: Promise<{ id: string }
     }
   };
 
+  // Show the tick at once; if saving fails, reload what the server really has.
+  const markDone = async (actionId: string, done: boolean) => {
+    setMeeting((m) => m?.notes ? { ...m, notes: { ...m.notes, actions: m.notes.actions.map((a) => (a.id === actionId ? { ...a, done } : a)) } } : m);
+    try {
+      await api(url, "PATCH", { action: { id: actionId, done } });
+    } catch (e) {
+      setError((e as Error).message);
+      await load();
+    }
+  };
+
   const remove = async () => {
     if (!window.confirm("Delete this meeting, its transcript, notes and share link? This cannot be undone.")) return;
     try {
@@ -78,6 +108,7 @@ export default function MeetingPage({ params }: { params: Promise<{ id: string }
 
   if (!meeting) return error ? <p className="error">{error}</p> : <p>Loading…</p>;
   const labels = speakerLabels(segments, meeting.speakerNames);
+  const stats = meetingStats(meeting, segments);
   const link = meeting.shareId ? `${window.location.origin}/s/${meeting.shareId}` : null;
 
   return (
@@ -106,10 +137,38 @@ export default function MeetingPage({ params }: { params: Promise<{ id: string }
         <Flags flags={meeting.notes.flags ?? []} segments={segments} labels={labels} onDecide={(flagId, change) => void patch({ flag: { id: flagId, ...change } })} />
       )}
       <Highlights at={meeting.highlights} segments={segments} onJump={(segmentId) => setHighlighted([segmentId])} />
-      {meeting.notes && <NotesBlock notes={meeting.notes} segments={segments} onProof={setHighlighted} />}
-      {!writing && (
+      {meeting.notes && (
+        <NotesBlock notes={meeting.notes} segments={segments} onProof={setHighlighted} onDone={(actionId, done) => void markDone(actionId, done)} />
+      )}
+      {!writing && !meeting.compactedAt && (
         <button className="noprint" onClick={() => void write(Boolean(meeting.notes))}>{meeting.notes ? "Rewrite notes" : "Write notes"}</button>
       )}
+
+      {meeting.compactedAt && <p className="warn">This is an older meeting: only the lines that prove the notes are kept.</p>}
+
+      {meeting.notes && (
+        <section className="card noprint">
+          <h2>How this meeting went</h2>
+          <p>
+            {formatTime(stats.durationMs)} long · {stats.decisions} decisions · {stats.openActions} open tasks · {stats.toConfirm} to confirm
+          </p>
+          {!meeting.compactedAt && <p className="muted">Talk time: {stats.speakers.map((s) => `${s.label} ${s.share}%`).join(", ")}</p>}
+          <h2>Share and remind</h2>
+          <div className="row">
+            {chatTargets(connections).map((t) => (
+              <button key={t.target} onClick={() => void deliver(t)}>Send notes to {t.target === "discord" ? "Discord" : "Telegram"}</button>
+            ))}
+            {connections.webhook && (
+              <button onClick={() => void deliver({ target: "webhook", url: connections.webhook })}>Send action items to Jira / DevOps</button>
+            )}
+            {!chatTargets(connections).length && !connections.webhook && <a href="/settings">Connect Discord, Telegram or Jira</a>}
+          </div>
+          {sent && <p role="status" className="ok">{sent}</p>}
+          <Reminder title={`Follow up: ${meeting.title}`} details={meeting.notes.actions.filter((a) => !a.done).map((a) => `- ${a.text}`).join("\n")} />
+        </section>
+      )}
+
+      {segments.length > 0 && <Feedback meetingId={id} segments={segments} />}
 
       {Object.keys(labels).length > 0 && (
         <section className="card noprint">

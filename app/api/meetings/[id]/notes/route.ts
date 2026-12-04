@@ -13,6 +13,7 @@ export async function POST(req: Request, ctx: Ctx) {
   if (!found) return fail(404, "Meeting not found.");
   if (limited(`notes:${found.me}`, 20, 10 * 60_000)) return fail(429, "Too many requests. Try again in a few minutes.");
   const rebuild = new URL(req.url).searchParams.has("rebuild");
+  if (rebuild && found.meeting.compactedAt) return fail(409, "Only the key lines of this old meeting are kept, so notes cannot be rewritten.");
   try {
     await endMeeting(found.meeting.id);
     const notes = toNotes(await refreshDraft(found.meeting, rebuild));

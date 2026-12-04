@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { clientIp, fail, limited, owner } from "@/lib/http";
+import { compact } from "@/lib/memory";
 import { createMeeting, listMeetings } from "@/lib/store";
 
 const Body = z.object({ consent: z.literal(true), title: z.string().trim().max(120).optional() });
@@ -16,6 +17,8 @@ export async function POST(req: Request) {
 export async function GET(req: Request) {
   const me = await owner();
   if (!me) return Response.json({ meetings: [] });
+  // Old transcripts are cleaned up when their owner visits, at most hourly.
+  if (!limited(`compact:${me}`, 1, 60 * 60_000)) await compact(me);
   const q = new URL(req.url).searchParams.get("q")?.slice(0, 100) ?? "";
   return Response.json({ meetings: await listMeetings(me, q) });
 }
